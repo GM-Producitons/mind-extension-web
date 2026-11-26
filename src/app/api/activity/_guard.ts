@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 
 const TEXT_HEADERS = {
   "Content-Type": "text/plain; charset=utf-8",
-  "Cache-Control": "no-store",
+  "Cache-Control": "no-store, max-age=0",
 } as const;
 
 export function authorizeActivityRequest(request: Request): boolean {

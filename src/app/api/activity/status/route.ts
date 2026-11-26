@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
 import {
   getActivityStatus,
   getActivityStatusJson,
@@ -19,7 +18,7 @@ export async function GET(request: Request) {
   if (format === "json") {
     return NextResponse.json(await getActivityStatusJson(), {
       headers: {
-        "Cache-Control": "no-store",
+        "Cache-Control": "no-store, max-age=0",
       },
     });
   }

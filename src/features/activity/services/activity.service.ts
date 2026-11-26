@@ -9,13 +9,21 @@ import {
   toStatusJson,
   type ActivityStatusJson,
 } from "../lib/activity-time";
-import type { ActivityState } from "../lib/activity-states";
+import { parseActivityTimestamp } from "../lib/activity-sync";
+import type { ActivityState, StoredActivityState } from "../lib/activity-states";
 import {
+  clearOpenSessionFlags,
   closeOpenSession,
+  deleteOpenSessionsAfter,
+  endSessionAt,
+  findClientEvent,
   findLatestEndedAt,
   findOpenSession,
+  findSessionActiveAt,
   findSessionsOverlapping,
+  insertClientEvent,
   insertOpenSession,
+  setSessionOpenFlag,
 } from "../lib/activity.repository";
 
 async function daySummary(now: Date) {
@@ -37,29 +45,181 @@ export async function getActivityStatusJson(
   return toStatusJson(await daySummary(now));
 }
 
-export async function switchActivity(
+export interface SwitchActivityInput {
+  state: ActivityState;
+  at?: Date;
+  eventId?: string;
+  openAfter?: boolean;
+}
+
+async function applySwitchAt(
   requestedState: ActivityState,
-  now = new Date(),
-): Promise<string> {
+  at: Date,
+  { openAfter }: { openAfter: boolean },
+): Promise<string | null> {
   if (requestedState !== "free") {
+    const active = await findSessionActiveAt(at);
+    if (active?.state === requestedState) {
+      return null;
+    }
+  }
+
+  const active = await findSessionActiveAt(at);
+  if (active) {
+    await endSessionAt(active.id, at);
+  } else if (requestedState === "free") {
     const open = await findOpenSession();
-    if (open?.state === requestedState) {
+    if (open) {
+      await closeOpenSession(at);
+    }
+    return null;
+  }
+
+  if (requestedState === "free") {
+    return null;
+  }
+
+  const stored = requestedState as StoredActivityState;
+  await insertOpenSession(at, stored, openAfter);
+  return stored;
+}
+
+export async function switchActivity(
+  input: SwitchActivityInput | ActivityState,
+  legacyNow?: Date,
+): Promise<string> {
+  const now = legacyNow ?? new Date();
+  const params: SwitchActivityInput =
+    typeof input === "string" ? { state: input } : input;
+  const { state: requestedState, eventId } = params;
+  const at = params.at ?? now;
+  const openAfter = params.openAfter ?? requestedState !== "free";
+
+  if (eventId) {
+    const existing = await findClientEvent(eventId);
+    if (existing) {
       return formatStatusLine(await daySummary(now));
     }
   }
 
-  const closed = await closeOpenSession(now);
-  const started =
-    requestedState === "free"
-      ? false
-      : await insertOpenSession(now, requestedState);
-  const changed = closed !== null || started;
-
-  if (changed) {
-    // TODO: publish new state to Ably
+  if (requestedState !== "free") {
+    const open = await findOpenSession();
+    if (
+      open?.state === requestedState &&
+      Math.abs(open.startedAt.getTime() - at.getTime()) < 2000
+    ) {
+      if (eventId) {
+        await insertClientEvent(eventId, requestedState, at);
+      }
+      return formatStatusLine(await daySummary(now));
+    }
   }
 
+  await applySwitchAt(requestedState, at, { openAfter });
+
+  if (eventId) {
+    await insertClientEvent(eventId, requestedState, at);
+  }
+
+  // TODO: publish new state to Ably
+
   return formatStatusLine(await daySummary(now));
+}
+
+export interface ActivitySyncEvent {
+  eventId: string;
+  state: ActivityState;
+  timestamp: string;
+}
+
+export interface ActivitySyncResult {
+  syncedIds: string[];
+  currentStatus: ActivityStatusJson;
+}
+
+export async function syncActivityEvents(
+  events: ActivitySyncEvent[],
+): Promise<ActivitySyncResult> {
+  const now = new Date();
+  const syncedIds: string[] = [];
+  const pending: ActivitySyncEvent[] = [];
+
+  for (const event of events) {
+    if (
+      !event.eventId ||
+      typeof event.eventId !== "string" ||
+      typeof event.state !== "string" ||
+      typeof event.timestamp !== "string"
+    ) {
+      throw new Error("invalid_event");
+    }
+    const parsed = parseActivityTimestamp(event.timestamp, now);
+    if (!parsed.ok) {
+      throw new Error(parsed.reason === "future" ? "future_timestamp" : "invalid_timestamp");
+    }
+    pending.push(event);
+  }
+
+  pending.sort(
+    (a, b) =>
+      new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+  );
+
+  if (pending.length > 0) {
+    const firstAt = new Date(pending[0].timestamp);
+    const lastAt = new Date(pending[pending.length - 1].timestamp);
+    const serverOpen = await findOpenSession();
+    if (serverOpen) {
+      if (serverOpen.startedAt.getTime() > lastAt.getTime()) {
+        await deleteOpenSessionsAfter(lastAt);
+      } else if (serverOpen.startedAt.getTime() <= firstAt.getTime()) {
+        await closeOpenSession(firstAt);
+      }
+    }
+  }
+
+  for (const event of pending) {
+    if (await findClientEvent(event.eventId)) {
+      syncedIds.push(event.eventId);
+      continue;
+    }
+
+    const at = new Date(event.timestamp);
+    await applySwitchAt(event.state, at, { openAfter: false });
+
+    await insertClientEvent(event.eventId, event.state, at);
+    syncedIds.push(event.eventId);
+  }
+
+  const last = pending[pending.length - 1];
+  if (last) {
+    const lastAt = new Date(last.timestamp);
+    await deleteOpenSessionsAfter(lastAt);
+    await clearOpenSessionFlags();
+
+    if (last.state !== "free") {
+      const active = await findSessionActiveAt(lastAt);
+      if (active && active.state === last.state) {
+        await setSessionOpenFlag(active.id, true);
+      } else {
+        await insertOpenSession(
+          lastAt,
+          last.state as StoredActivityState,
+          true,
+        );
+      }
+    } else {
+      const open = await findOpenSession();
+      if (open) {
+        await closeOpenSession(lastAt);
+      }
+    }
+  }
+
+  return {
+    syncedIds,
+    currentStatus: toStatusJson(await daySummary(now)),
+  };
 }
 
 export async function getWorkChart(now = new Date()) {

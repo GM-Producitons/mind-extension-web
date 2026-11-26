@@ -1,6 +1,7 @@
 import { connectMongoose } from "@/lib/db";
+import { ActivityClientEventModel } from "@/features/shared/models/activity-client-event.model";
 import { ActivitySessionModel } from "@/features/shared/models/activity-session.model";
-import type { StoredActivityState } from "./activity-states";
+import type { ActivityState, StoredActivityState } from "./activity-states";
 import { type ActivitySessionSpan } from "./activity-time";
 
 interface SessionDoc {
@@ -22,7 +23,10 @@ let indexesReady: Promise<void> | null = null;
 async function ready() {
   await connectMongoose();
   if (indexesReady) return indexesReady;
-  indexesReady = ActivitySessionModel.createIndexes()
+  indexesReady = Promise.all([
+    ActivitySessionModel.createIndexes(),
+    ActivityClientEventModel.createIndexes(),
+  ])
     .then(async () => {
       await ActivitySessionModel.updateMany(
         { state: { $exists: false } },
@@ -94,6 +98,7 @@ export async function closeOpenSession(
 export async function insertOpenSession(
   now: Date,
   state: StoredActivityState,
+  open = true,
 ): Promise<boolean> {
   await ready();
   try {
@@ -101,11 +106,80 @@ export async function insertOpenSession(
       startedAt: now,
       endedAt: null,
       state,
-      open: true,
+      open,
     });
     return true;
   } catch (error) {
     if (isDuplicateKey(error)) return false;
     throw error;
   }
+}
+
+export async function findSessionActiveAt(
+  at: Date,
+): Promise<(ActivitySessionSpan & { id: string }) | null> {
+  await ready();
+  const doc = await ActivitySessionModel.findOne({
+    startedAt: { $lte: at },
+    $or: [{ endedAt: null }, { endedAt: { $gt: at } }],
+  })
+    .sort({ startedAt: -1 })
+    .lean();
+  if (!doc || !doc._id) return null;
+  return { ...asSpan(doc), id: String(doc._id) };
+}
+
+export async function endSessionAt(
+  sessionId: string,
+  at: Date,
+): Promise<void> {
+  await ready();
+  await ActivitySessionModel.updateOne(
+    { _id: sessionId },
+    { $set: { endedAt: at, open: false } },
+  );
+}
+
+export async function deleteOpenSessionsAfter(at: Date): Promise<void> {
+  await ready();
+  await ActivitySessionModel.deleteMany({
+    endedAt: null,
+    startedAt: { $gt: at },
+  });
+}
+
+export async function setSessionOpenFlag(
+  sessionId: string,
+  open: boolean,
+): Promise<void> {
+  await ready();
+  await ActivitySessionModel.updateOne({ _id: sessionId }, { $set: { open } });
+}
+
+export async function findClientEvent(
+  eventId: string,
+): Promise<{ eventId: string } | null> {
+  await ready();
+  const doc = await ActivityClientEventModel.findOne({ eventId })
+    .select({ eventId: 1 })
+    .lean();
+  return doc ? { eventId: doc.eventId } : null;
+}
+
+export async function insertClientEvent(
+  eventId: string,
+  state: ActivityState,
+  timestamp: Date,
+): Promise<void> {
+  await ready();
+  try {
+    await ActivityClientEventModel.create({ eventId, state, timestamp });
+  } catch (error) {
+    if (!isDuplicateKey(error)) throw error;
+  }
+}
+
+export async function clearOpenSessionFlags(): Promise<void> {
+  await ready();
+  await ActivitySessionModel.updateMany({ open: true }, { $set: { open: false } });
 }
