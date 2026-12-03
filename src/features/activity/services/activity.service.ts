@@ -10,20 +10,14 @@ import {
   type ActivityStatusJson,
 } from "../lib/activity-time";
 import { parseActivityTimestamp } from "../lib/activity-sync";
-import type { ActivityState, StoredActivityState } from "../lib/activity-states";
+import type { ActivityState } from "../lib/activity-states";
 import {
-  clearOpenSessionFlags,
-  closeOpenSession,
-  deleteOpenSessionsAfter,
-  endSessionAt,
+  commitActivityTap,
   findClientEvent,
   findLatestEndedAt,
-  findOpenSession,
   findSessionActiveAt,
+  findSessionStartingAt,
   findSessionsOverlapping,
-  insertClientEvent,
-  insertOpenSession,
-  setSessionOpenFlag,
 } from "../lib/activity.repository";
 
 async function daySummary(now: Date) {
@@ -49,39 +43,22 @@ export interface SwitchActivityInput {
   state: ActivityState;
   at?: Date;
   eventId?: string;
-  openAfter?: boolean;
 }
 
-async function applySwitchAt(
-  requestedState: ActivityState,
+/** A recorded event id is done only when its session was actually stored. */
+async function isTapStored(
+  eventId: string,
+  state: ActivityState,
   at: Date,
-  { openAfter }: { openAfter: boolean },
-): Promise<string | null> {
-  if (requestedState !== "free") {
+): Promise<boolean> {
+  const existing = await findClientEvent(eventId);
+  if (!existing) return false;
+  if (state === "free") {
     const active = await findSessionActiveAt(at);
-    if (active?.state === requestedState) {
-      return null;
-    }
+    return active == null || active.startedAt.getTime() >= at.getTime();
   }
-
-  const active = await findSessionActiveAt(at);
-  if (active) {
-    await endSessionAt(active.id, at);
-  } else if (requestedState === "free") {
-    const open = await findOpenSession();
-    if (open) {
-      await closeOpenSession(at);
-    }
-    return null;
-  }
-
-  if (requestedState === "free") {
-    return null;
-  }
-
-  const stored = requestedState as StoredActivityState;
-  await insertOpenSession(at, stored, openAfter);
-  return stored;
+  const session = await findSessionStartingAt(at, state);
+  return session != null;
 }
 
 export async function switchActivity(
@@ -93,33 +70,16 @@ export async function switchActivity(
     typeof input === "string" ? { state: input } : input;
   const { state: requestedState, eventId } = params;
   const at = params.at ?? now;
-  const openAfter = params.openAfter ?? requestedState !== "free";
 
-  if (eventId) {
-    const existing = await findClientEvent(eventId);
-    if (existing) {
-      return formatStatusLine(await daySummary(now));
-    }
+  if (eventId && (await isTapStored(eventId, requestedState, at))) {
+    return formatStatusLine(await daySummary(now));
   }
 
-  if (requestedState !== "free") {
-    const open = await findOpenSession();
-    if (
-      open?.state === requestedState &&
-      Math.abs(open.startedAt.getTime() - at.getTime()) < 2000
-    ) {
-      if (eventId) {
-        await insertClientEvent(eventId, requestedState, at);
-      }
-      return formatStatusLine(await daySummary(now));
-    }
-  }
-
-  await applySwitchAt(requestedState, at, { openAfter });
-
-  if (eventId) {
-    await insertClientEvent(eventId, requestedState, at);
-  }
+  await commitActivityTap({
+    at,
+    state: requestedState,
+    eventId,
+  });
 
   // TODO: publish new state to Ably
 
@@ -165,55 +125,19 @@ export async function syncActivityEvents(
       new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
   );
 
-  if (pending.length > 0) {
-    const firstAt = new Date(pending[0].timestamp);
-    const lastAt = new Date(pending[pending.length - 1].timestamp);
-    const serverOpen = await findOpenSession();
-    if (serverOpen) {
-      if (serverOpen.startedAt.getTime() > lastAt.getTime()) {
-        await deleteOpenSessionsAfter(lastAt);
-      } else if (serverOpen.startedAt.getTime() <= firstAt.getTime()) {
-        await closeOpenSession(firstAt);
-      }
-    }
-  }
-
   for (const event of pending) {
-    if (await findClientEvent(event.eventId)) {
+    const at = new Date(event.timestamp);
+    if (await isTapStored(event.eventId, event.state, at)) {
       syncedIds.push(event.eventId);
       continue;
     }
 
-    const at = new Date(event.timestamp);
-    await applySwitchAt(event.state, at, { openAfter: false });
-
-    await insertClientEvent(event.eventId, event.state, at);
+    await commitActivityTap({
+      at,
+      state: event.state,
+      eventId: event.eventId,
+    });
     syncedIds.push(event.eventId);
-  }
-
-  const last = pending[pending.length - 1];
-  if (last) {
-    const lastAt = new Date(last.timestamp);
-    await deleteOpenSessionsAfter(lastAt);
-    await clearOpenSessionFlags();
-
-    if (last.state !== "free") {
-      const active = await findSessionActiveAt(lastAt);
-      if (active && active.state === last.state) {
-        await setSessionOpenFlag(active.id, true);
-      } else {
-        await insertOpenSession(
-          lastAt,
-          last.state as StoredActivityState,
-          true,
-        );
-      }
-    } else {
-      const open = await findOpenSession();
-      if (open) {
-        await closeOpenSession(lastAt);
-      }
-    }
   }
 
   return {

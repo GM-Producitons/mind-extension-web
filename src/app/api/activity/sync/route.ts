@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { isActivityState } from "@/features/activity/lib/activity-states";
-import { syncActivityEvents } from "@/features/activity/services/activity.service";
+import {
+  syncActivityEvents,
+  type ActivitySyncEvent,
+} from "@/features/activity/services/activity.service";
 import {
   authorizeActivityRequest,
   badRequestActivityResponse,
@@ -32,7 +35,7 @@ export async function POST(request: Request) {
     return badRequestActivityResponse();
   }
 
-  const events: { eventId: string; state: string; timestamp: string }[] = [];
+  const events: ActivitySyncEvent[] = [];
   for (const item of body.events) {
     if (
       typeof item !== "object" ||

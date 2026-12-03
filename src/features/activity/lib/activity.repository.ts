@@ -1,13 +1,21 @@
+import mongoose, { type ClientSession } from "mongoose";
 import { connectMongoose } from "@/lib/db";
 import { ActivityClientEventModel } from "@/features/shared/models/activity-client-event.model";
 import { ActivitySessionModel } from "@/features/shared/models/activity-session.model";
+import { applyTapToSessions, type TimelineSession } from "./activity-tap";
 import type { ActivityState, StoredActivityState } from "./activity-states";
 import { type ActivitySessionSpan } from "./activity-time";
 
 interface SessionDoc {
+  _id?: unknown;
   startedAt: Date;
   endedAt?: Date | null;
   state?: StoredActivityState;
+  open?: boolean;
+}
+
+interface StoredTimelineSession extends TimelineSession {
+  id: string;
 }
 
 function asSpan(doc: SessionDoc): ActivitySessionSpan {
@@ -16,6 +24,20 @@ function asSpan(doc: SessionDoc): ActivitySessionSpan {
     endedAt: doc.endedAt == null ? null : new Date(doc.endedAt),
     state: doc.state ?? "work",
   };
+}
+
+function toTimelineSession(doc: SessionDoc): StoredTimelineSession {
+  return {
+    id: String(doc._id),
+    startedAt: new Date(doc.startedAt).getTime(),
+    endedAt: doc.endedAt == null ? null : new Date(doc.endedAt).getTime(),
+    state: doc.state ?? "work",
+    open: doc.open === true,
+  };
+}
+
+function toDate(ms: number | null): Date | null {
+  return ms == null ? null : new Date(ms);
 }
 
 let indexesReady: Promise<void> | null = null;
@@ -51,6 +73,13 @@ function isDuplicateKey(error: unknown): boolean {
   return false;
 }
 
+export class ActivitySessionInsertError extends Error {
+  constructor() {
+    super("session_insert_failed");
+    this.name = "ActivitySessionInsertError";
+  }
+}
+
 export async function findSessionsOverlapping(
   windowStart: Date,
   windowEnd: Date,
@@ -83,38 +112,6 @@ export async function findOpenSession(): Promise<ActivitySessionSpan | null> {
   return asSpan(doc);
 }
 
-export async function closeOpenSession(
-  now: Date,
-): Promise<ActivitySessionSpan | null> {
-  await ready();
-  const doc = await ActivitySessionModel.findOneAndUpdate(
-    { open: true, endedAt: null },
-    { $set: { endedAt: now, open: false } },
-  ).lean();
-  if (!doc) return null;
-  return asSpan(doc);
-}
-
-export async function insertOpenSession(
-  now: Date,
-  state: StoredActivityState,
-  open = true,
-): Promise<boolean> {
-  await ready();
-  try {
-    await ActivitySessionModel.create({
-      startedAt: now,
-      endedAt: null,
-      state,
-      open,
-    });
-    return true;
-  } catch (error) {
-    if (isDuplicateKey(error)) return false;
-    throw error;
-  }
-}
-
 export async function findSessionActiveAt(
   at: Date,
 ): Promise<(ActivitySessionSpan & { id: string }) | null> {
@@ -129,31 +126,16 @@ export async function findSessionActiveAt(
   return { ...asSpan(doc), id: String(doc._id) };
 }
 
-export async function endSessionAt(
-  sessionId: string,
+export async function findSessionStartingAt(
   at: Date,
-): Promise<void> {
+  state: StoredActivityState,
+): Promise<{ id: string } | null> {
   await ready();
-  await ActivitySessionModel.updateOne(
-    { _id: sessionId },
-    { $set: { endedAt: at, open: false } },
-  );
-}
-
-export async function deleteOpenSessionsAfter(at: Date): Promise<void> {
-  await ready();
-  await ActivitySessionModel.deleteMany({
-    endedAt: null,
-    startedAt: { $gt: at },
-  });
-}
-
-export async function setSessionOpenFlag(
-  sessionId: string,
-  open: boolean,
-): Promise<void> {
-  await ready();
-  await ActivitySessionModel.updateOne({ _id: sessionId }, { $set: { open } });
+  const doc = await ActivitySessionModel.findOne({ startedAt: at, state })
+    .select({ _id: 1 })
+    .lean();
+  if (!doc?._id) return null;
+  return { id: String(doc._id) };
 }
 
 export async function findClientEvent(
@@ -166,20 +148,124 @@ export async function findClientEvent(
   return doc ? { eventId: doc.eventId } : null;
 }
 
-export async function insertClientEvent(
+async function insertClientEvent(
   eventId: string,
   state: ActivityState,
   timestamp: Date,
+  db: ClientSession,
 ): Promise<void> {
-  await ready();
   try {
-    await ActivityClientEventModel.create({ eventId, state, timestamp });
+    await ActivityClientEventModel.create([{ eventId, state, timestamp }], {
+      session: db,
+    });
   } catch (error) {
     if (!isDuplicateKey(error)) throw error;
   }
 }
 
-export async function clearOpenSessionFlags(): Promise<void> {
+async function persistPlannedSessions(
+  before: readonly StoredTimelineSession[],
+  after: readonly TimelineSession[],
+  db: ClientSession,
+): Promise<void> {
+  const beforeById = new Map(before.map((session) => [session.id, session]));
+
+  await ActivitySessionModel.updateMany(
+    { open: true },
+    { $set: { open: false } },
+    { session: db },
+  );
+
+  for (const session of after) {
+    if (!session.id) continue;
+    const previous = beforeById.get(session.id);
+    if (!previous || previous.endedAt === session.endedAt) continue;
+    await ActivitySessionModel.updateOne(
+      { _id: session.id },
+      { $set: { endedAt: toDate(session.endedAt), open: false } },
+      { session: db },
+    );
+  }
+
+  let insertedId: string | null = null;
+  let insertedOpen = false;
+  for (const session of after) {
+    if (session.id) continue;
+    try {
+      const created = await ActivitySessionModel.create(
+        [
+          {
+            startedAt: new Date(session.startedAt),
+            endedAt: toDate(session.endedAt),
+            state: session.state,
+            open: false,
+          },
+        ],
+        { session: db },
+      );
+      const doc = created[0];
+      if (!doc?._id) throw new ActivitySessionInsertError();
+      insertedId = String(doc._id);
+      insertedOpen = session.open;
+    } catch (error) {
+      if (error instanceof ActivitySessionInsertError) throw error;
+      if (isDuplicateKey(error)) throw new ActivitySessionInsertError();
+      throw error;
+    }
+  }
+
+  const openExisting = after.find((session) => session.open && session.id);
+  const openId = openExisting?.id ?? (insertedOpen ? insertedId : null);
+  if (!openId) return;
+
+  try {
+    await ActivitySessionModel.updateOne(
+      { _id: openId },
+      { $set: { open: true } },
+      { session: db },
+    );
+  } catch (error) {
+    if (isDuplicateKey(error)) throw new ActivitySessionInsertError();
+    throw error;
+  }
+}
+
+/**
+ * Ends the block that covers this tap and inserts the new block in one
+ * transaction. The client event is written only after that insert succeeds.
+ * A duplicate-key failure aborts both writes.
+ */
+export async function commitActivityTap(input: {
+  at: Date;
+  state: ActivityState;
+  eventId?: string;
+}): Promise<void> {
   await ready();
-  await ActivitySessionModel.updateMany({ open: true }, { $set: { open: false } });
+  const db = await mongoose.startSession();
+  try {
+    await db.withTransaction(async () => {
+      const docs = await ActivitySessionModel.find({}).session(db).lean();
+      const before = docs.map((doc) => toTimelineSession(doc));
+      const after = applyTapToSessions(before, {
+        at: input.at.getTime(),
+        state: input.state,
+      });
+      if (
+        input.state !== "free" &&
+        !after.some(
+          (session) =>
+            session.startedAt === input.at.getTime() &&
+            session.state === input.state,
+        )
+      ) {
+        throw new ActivitySessionInsertError();
+      }
+      await persistPlannedSessions(before, after, db);
+      if (input.eventId) {
+        await insertClientEvent(input.eventId, input.state, input.at, db);
+      }
+    });
+  } finally {
+    await db.endSession();
+  }
 }
