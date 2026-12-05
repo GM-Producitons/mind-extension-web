@@ -1,5 +1,9 @@
 import { getDB } from "@/lib/db";
 import { firebaseMessaging } from "@/lib/firebase/FirebaseAdmin";
+import {
+  claimDueBirthdayReminders,
+  releaseBirthdayReminderService,
+} from "@/features/people/services/people.service";
 import type { ObjectId } from "mongodb";
 
 type SchedulerTask = {
@@ -131,11 +135,42 @@ export async function POST() {
     console.log("No tasks found for notification");
   }
 
-  for (const task of tasksToNotify) {
-    await sendNotificationForTask(task, user, db);
+  try {
+    for (const task of tasksToNotify) {
+      await sendNotificationForTask(task, user, db);
+    }
+  } finally {
+    await sendBirthdayReminders(user);
   }
 
   return Response.json({ ok: true });
+}
+
+async function sendBirthdayReminders(user: SchedulerUser) {
+  const reminders = await claimDueBirthdayReminders(new Date());
+  if (reminders.length === 0) return;
+
+  const allTokens = Array.from(
+    new Set([...(user.client_tokens ?? []), ...(user.phone_tokens ?? [])]),
+  );
+
+  for (const reminder of reminders) {
+    try {
+      console.log(`Sending birthday reminder: ${reminder.body}`);
+      if (allTokens.length) {
+        await firebaseMessaging.sendEachForMulticast({
+          tokens: allTokens,
+          notification: {
+            title: "Birthday",
+            body: reminder.body,
+          },
+        });
+      }
+    } catch (error) {
+      await releaseBirthdayReminderService(reminder.personId, reminder.key);
+      console.error(`Failed to send birthday reminder: ${reminder.body}`, error);
+    }
+  }
 }
 
 // export async function GET() {

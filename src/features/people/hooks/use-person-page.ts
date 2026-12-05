@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import {
   getPersonAction,
   setPersonLinksAction,
+  updatePersonBirthdayAction,
 } from "../actions/people.actions";
 import type { Person } from "../types";
 
@@ -50,18 +51,40 @@ export function usePersonPage(id: string) {
     return () => window.removeEventListener("people-changed", onChange);
   }, [reload]);
 
-  const toggleLink = async (otherId: string) => {
-    if (!person) return;
-    const linked = person.linkedIds.includes(otherId)
-      ? person.linkedIds.filter((linkId) => linkId !== otherId)
-      : [...person.linkedIds, otherId];
-    const result = await setPersonLinksAction(id, linked);
+  const writeLinks = async (linkedIds: string[]) => {
+    const result = await setPersonLinksAction(id, linkedIds);
     if (!result.success) {
       toast.error("error" in result ? result.error : "Could not update links");
+      return false;
+    }
+    setPerson(result.data);
+    return true;
+  };
+
+  const linkPerson = async (otherId: string) => {
+    if (!person || person.linkedIds.includes(otherId)) return false;
+    return writeLinks([...person.linkedIds, otherId]);
+  };
+
+  const unlinkPerson = async (otherId: string) => {
+    if (!person) return false;
+    return writeLinks(person.linkedIds.filter((linkId) => linkId !== otherId));
+  };
+
+  const setBirthday = async (value: string) => {
+    const parsed = value.trim() ? new Date(value) : null;
+    if (!parsed || Number.isNaN(parsed.getTime())) {
+      toast.error("Birthday is invalid");
+      return;
+    }
+    const result = await updatePersonBirthdayAction(id, parsed.toISOString());
+    if (!result.success) {
+      toast.error("error" in result ? result.error : "Could not save birthday");
       return;
     }
     setPerson(result.data);
+    toast.success("Birthday saved");
   };
 
-  return { person, people, isLoading, error, toggleLink };
+  return { person, people, isLoading, error, linkPerson, unlinkPerson, setBirthday };
 }

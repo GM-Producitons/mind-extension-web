@@ -57,6 +57,62 @@ export async function getPerson(id: string): Promise<Person | null> {
   return asPerson(doc as RawPerson);
 }
 
+export async function updatePersonBirthday(
+  id: string,
+  birthday: Date | null,
+): Promise<Person | null> {
+  await connectMongoose();
+  if (!mongoose.isValidObjectId(id)) return null;
+  const doc = await PersonModel.findByIdAndUpdate(
+    id,
+    { birthday },
+    { new: true },
+  ).lean();
+  if (!doc) return null;
+  return asPerson(doc as RawPerson);
+}
+
+export async function listPeopleWithBirthdays(): Promise<
+  { _id: string; name: string; birthday: Date }[]
+> {
+  await connectMongoose();
+  const docs = await PersonModel.find({ birthday: { $ne: null } })
+    .select("name birthday")
+    .lean();
+  return docs.flatMap((doc) => {
+    const birthday = doc.birthday;
+    if (!(birthday instanceof Date) || Number.isNaN(birthday.getTime())) {
+      return [];
+    }
+    return [{ _id: String(doc._id), name: doc.name, birthday }];
+  });
+}
+
+export async function claimBirthdayReminder(
+  id: string,
+  key: string,
+): Promise<boolean> {
+  await connectMongoose();
+  if (!mongoose.isValidObjectId(id)) return false;
+  const doc = await PersonModel.findOneAndUpdate(
+    { _id: id, birthdayReminders: { $nin: [key] } },
+    { $addToSet: { birthdayReminders: key } },
+  ).lean();
+  return doc != null;
+}
+
+export async function releaseBirthdayReminder(
+  id: string,
+  key: string,
+): Promise<void> {
+  await connectMongoose();
+  if (!mongoose.isValidObjectId(id)) return;
+  await PersonModel.updateOne(
+    { _id: id },
+    { $pull: { birthdayReminders: key } },
+  );
+}
+
 export async function createPerson(input: {
   name: string;
   gender: Gender;

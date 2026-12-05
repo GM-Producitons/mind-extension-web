@@ -83,6 +83,12 @@ When adding:
 - When a navigation cannot load offline, the service worker serves `public/offline.html`. That page lists only offline-capable features. Add a link there when another feature works offline. Home (`/` and `/dashboard`) uses that page while offline.
 - The mobile + → Post action stores `me-quick-create` until the create dialog closes, so the dialog still opens after the route change.
 
+## People
+
+- A birthday can be set when the person is created or later on their profile. It is a single date, or null.
+- Profile links are two-way. Unlink asks for confirmation. Linking from the people list does not.
+- Birthday pushes go out from `POST /api/scheduler` at 09:00 Africa/Cairo or the next run after that, on three Cairo days: a week before, the day before, and the day of. Sent keys live on the person as `birthdayReminders` (`year:week`, `year:eve`, `year:day`) for that birthday year. Feb 29 uses Feb 28 in non-leap years.
+
 ## Activity
 
 - Sessions store `startedAt`, `endedAt` (null while open), and `state` (`work`, `personal_projects`, `praying`, `eating`, `with_friends`, `mashawer`, `studying`, `college`, `training`, `sleep`). `free` is not stored; it means no open session. Free time today is elapsed Cairo time minus all logged session time (including sleep).

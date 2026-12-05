@@ -6,6 +6,7 @@ import {
   getPersonService,
   listPeopleService,
   setPersonLinksService,
+  updatePersonBirthdayService,
 } from "../services/people.service";
 import type { Gender, PersonEntryKind } from "../types";
 
@@ -50,6 +51,18 @@ export async function addPersonEntryAction(
   } catch (error) {
     console.error("addPersonEntryAction", error);
     return { success: false as const, error: "Could not save" };
+  }
+}
+
+export async function updatePersonBirthdayAction(
+  id: string,
+  birthday: string,
+) {
+  try {
+    return await updatePersonBirthdayService(id, birthday);
+  } catch (error) {
+    console.error("updatePersonBirthdayAction", error);
+    return { success: false as const, error: "Could not save birthday" };
   }
 }
 

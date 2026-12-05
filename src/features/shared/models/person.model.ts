@@ -18,6 +18,7 @@ export interface PersonDocument extends mongoose.Document {
   hates: string[];
   moments: { text: string; createdAt: Date }[];
   linkedIds: mongoose.Types.ObjectId[];
+  birthdayReminders: string[];
   createdAt: Date;
 }
 
@@ -30,6 +31,7 @@ const PersonSchema = new Schema<PersonDocument>(
     hates: { type: [String], default: [] },
     moments: { type: [MomentSchema], default: [] },
     linkedIds: [{ type: Schema.Types.ObjectId, ref: "Person" }],
+    birthdayReminders: { type: [String], default: [] },
   },
   { timestamps: { createdAt: true, updatedAt: false } },
 );

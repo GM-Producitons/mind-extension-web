@@ -42,12 +42,12 @@ export function DatePickerInput({
   value: string;
   onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
 }) {
+  const initial = value ? new Date(value) : undefined;
+  const initialDate = isValidDate(initial) ? initial : undefined;
   const [open, setOpen] = React.useState(false);
-  const [date, setDate] = React.useState<Date | undefined>(new Date());
-  const [month, setMonth] = React.useState<Date | undefined>(date);
-  const [myValue, setMyValue] = React.useState(
-    formatDate(value ? new Date(value) : undefined),
-  );
+  const [date, setDate] = React.useState<Date | undefined>(initialDate);
+  const [month, setMonth] = React.useState<Date | undefined>(initialDate);
+  const [myValue, setMyValue] = React.useState(formatDate(initialDate));
 
   return (
     <InputGroup>
