@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  cairoDayFromKey,
+  cairoDayKey,
   cairoDayStart,
+  formatCairoClock,
   formatStatusLine,
+  snapCairoFiveMinutes,
   summarizeDay,
   toStatusJson,
   type ActivitySessionSpan,
@@ -25,6 +29,32 @@ function span(
     state,
   };
 }
+
+describe("cairo day keys and clocks", () => {
+  it("keys the Cairo calendar date", () => {
+    expect(cairoDayKey(at("2026-01-14T21:30:00.000Z"))).toBe("2026-01-14");
+    expect(cairoDayKey(at("2026-01-14T22:30:00.000Z"))).toBe("2026-01-15");
+    expect(cairoDayFromKey("2026-01-15")?.toISOString()).toBe(
+      "2026-01-14T22:00:00.000Z",
+    );
+    expect(cairoDayFromKey("2026-02-31")).toBeNull();
+  });
+
+  it("snaps to the nearest Cairo 5 minutes in winter and summer", () => {
+    expect(snapCairoFiveMinutes(at("2026-01-15T07:07:00.000Z")).toISOString()).toBe(
+      "2026-01-15T07:05:00.000Z",
+    );
+    expect(snapCairoFiveMinutes(at("2026-06-15T06:07:00.000Z")).toISOString()).toBe(
+      "2026-06-15T06:05:00.000Z",
+    );
+  });
+
+  it("prints 12-hour clocks without a space", () => {
+    expect(formatCairoClock(at("2026-01-15T06:00:00.000Z"))).toBe("8AM");
+    expect(formatCairoClock(at("2026-01-15T09:20:00.000Z"))).toBe("11:20AM");
+    expect(formatCairoClock(at("2026-01-15T12:00:00.000Z"))).toBe("2PM");
+  });
+});
 
 describe("cairoDayStart", () => {
   it("is Cairo midnight in winter (UTC+2) and summer (UTC+3)", () => {

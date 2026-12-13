@@ -5,6 +5,16 @@ import { ActivitySessionModel } from "@/features/shared/models/activity-session.
 import { applyTapToSessions, type TimelineSession } from "./activity-tap";
 import type { ActivityState, StoredActivityState } from "./activity-states";
 import { type ActivitySessionSpan } from "./activity-time";
+import {
+  DayEditRejected,
+  planAssignMission,
+  planBoundaryMove,
+  planInsert,
+  planInsertAt,
+  planSetState,
+  type DayEditPlan,
+  type EditableSession,
+} from "./activity-day-edit";
 
 interface SessionDoc {
   _id?: unknown;
@@ -12,6 +22,7 @@ interface SessionDoc {
   endedAt?: Date | null;
   state?: StoredActivityState;
   open?: boolean;
+  missionId?: unknown;
 }
 
 interface StoredTimelineSession extends TimelineSession {
@@ -269,3 +280,139 @@ export async function commitActivityTap(input: {
     await db.endSession();
   }
 }
+
+function toEditable(doc: SessionDoc): EditableSession {
+  const endedAt = doc.endedAt == null ? null : new Date(doc.endedAt).getTime();
+  return {
+    id: String(doc._id),
+    startedAt: new Date(doc.startedAt).getTime(),
+    endedAt,
+    state: doc.state ?? "work",
+    open: endedAt == null,
+    missionId: doc.missionId ? String(doc.missionId) : null,
+  };
+}
+
+async function readEditSessions(db: ClientSession): Promise<EditableSession[]> {
+  const docs = await ActivitySessionModel.find({}).session(db).lean();
+  return docs.map((doc) => toEditable(doc));
+}
+
+async function writeDayEdit(plan: DayEditPlan, db: ClientSession): Promise<void> {
+  for (const id of plan.deleteIds) {
+    await ActivitySessionModel.deleteOne({ _id: id }, { session: db });
+  }
+
+  for (const update of plan.updates) {
+    const endedAt = update.endedAt == null ? null : new Date(update.endedAt);
+    await ActivitySessionModel.updateOne(
+      { _id: update.id },
+      {
+        $set: {
+          startedAt: new Date(update.startedAt),
+          endedAt,
+          state: update.state,
+          open: endedAt == null,
+          missionId: update.missionId
+            ? new mongoose.Types.ObjectId(update.missionId)
+            : null,
+        },
+      },
+      { session: db },
+    );
+  }
+
+  if (!plan.insert || plan.insert.endedAt == null) return;
+  await ActivitySessionModel.create(
+    [
+      {
+        startedAt: new Date(plan.insert.startedAt),
+        endedAt: new Date(plan.insert.endedAt),
+        state: plan.insert.state,
+        open: false,
+        missionId: null,
+      },
+    ],
+    { session: db },
+  );
+}
+
+async function commitEdit(
+  planFor: (sessions: EditableSession[]) => ReturnType<typeof planBoundaryMove>,
+): Promise<void> {
+  await ready();
+  const db = await mongoose.startSession();
+  try {
+    await db.withTransaction(async () => {
+      const sessions = await readEditSessions(db);
+      const planned = planFor(sessions);
+      if (!planned.ok) throw new DayEditRejected(planned.reason);
+      await writeDayEdit(planned.plan, db);
+    });
+  } finally {
+    await db.endSession();
+  }
+}
+
+export async function findDaySessions(
+  dayStart: Date,
+  dayEnd: Date,
+): Promise<EditableSession[]> {
+  await ready();
+  const docs = await ActivitySessionModel.find({
+    startedAt: { $lt: dayEnd },
+    $or: [{ endedAt: null }, { endedAt: { $gt: dayStart } }],
+  })
+    .sort({ startedAt: 1 })
+    .lean();
+  return docs.map((doc) => toEditable(doc));
+}
+
+export async function commitBoundaryMove(input: {
+  sessionId: string;
+  edge: "start" | "end";
+  at: Date;
+  now: Date;
+}): Promise<void> {
+  await commitEdit((sessions) =>
+    planBoundaryMove(sessions, input.sessionId, input.edge, input.at, input.now),
+  );
+}
+
+export async function commitInsert(input: {
+  afterSessionId: string;
+  state: string;
+  now: Date;
+}): Promise<void> {
+  await commitEdit((sessions) =>
+    planInsert(sessions, input.afterSessionId, input.state, input.now),
+  );
+}
+
+export async function commitInsertAt(input: {
+  at: Date;
+  state: string;
+  now: Date;
+}): Promise<void> {
+  await commitEdit((sessions) =>
+    planInsertAt(sessions, input.at.getTime(), input.state, input.now),
+  );
+}
+
+export async function commitSessionState(input: {
+  sessionId: string;
+  state: string;
+}): Promise<void> {
+  await commitEdit((sessions) => planSetState(sessions, input.sessionId, input.state));
+}
+
+export async function commitSessionMission(input: {
+  sessionId: string;
+  missionId: string | null;
+}): Promise<void> {
+  await commitEdit((sessions) =>
+    planAssignMission(sessions, input.sessionId, input.missionId),
+  );
+}
+
+export { DayEditRejected };

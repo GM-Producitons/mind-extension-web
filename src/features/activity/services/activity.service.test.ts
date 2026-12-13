@@ -7,11 +7,29 @@ import {
   findSessionStartingAt,
   findSessionsOverlapping,
 } from "../lib/activity.repository";
-import { switchActivity, syncActivityEvents } from "./activity.service";
+import { createMission } from "../lib/missions.repository";
+import {
+  createTimelineMission,
+  getDayTimeline,
+  switchActivity,
+  syncActivityEvents,
+} from "./activity.service";
+
+vi.mock("../lib/missions.repository", () => ({
+  listMissions: vi.fn(),
+  createMission: vi.fn(),
+  missionExists: vi.fn(),
+}));
 
 vi.mock("../lib/activity.repository", () => ({
   commitActivityTap: vi.fn(),
+  commitBoundaryMove: vi.fn(),
+  commitInsert: vi.fn(),
+  commitInsertAt: vi.fn(),
+  commitSessionMission: vi.fn(),
+  commitSessionState: vi.fn(),
   findClientEvent: vi.fn(),
+  findDaySessions: vi.fn(),
   findLatestEndedAt: vi.fn(),
   findSessionActiveAt: vi.fn(),
   findSessionStartingAt: vi.fn(),
@@ -103,6 +121,50 @@ describe("activity tap sync", () => {
 
     expect(commitActivityTap).toHaveBeenCalledOnce();
     expect(result.syncedIds).toEqual([free.eventId]);
+  });
+
+  it("rejects a day that is not on the calendar", async () => {
+    const result = await getDayTimeline("2026-02-31", new Date("2026-12-12T10:00:00.000Z"));
+    expect(result).toEqual({ success: false, error: "Invalid day" });
+  });
+
+  it("rejects a future day", async () => {
+    const result = await getDayTimeline("2099-01-01", new Date("2026-12-12T10:00:00.000Z"));
+    expect(result).toEqual({ success: false, error: "That day is in the future" });
+  });
+
+  it("rejects a mission without a name, and allows a missing deadline", async () => {
+    expect(
+      await createTimelineMission({
+        name: "  ",
+        priority: 3,
+        deadline: "",
+        completionRate: 0,
+      }),
+    ).toEqual({ success: false, error: "Name is required" });
+    expect(
+      await createTimelineMission({
+        name: "Be a senior",
+        priority: 3,
+        deadline: "not-a-date",
+        completionRate: 0,
+      }),
+    ).toEqual({ success: false, error: "Deadline is invalid" });
+
+    vi.mocked(createMission).mockResolvedValue({
+      id: "m1",
+      name: "Be a senior",
+      priority: 3,
+      deadline: null,
+      completionRate: 20,
+    });
+    const created = await createTimelineMission({
+      name: "Be a senior",
+      priority: 3,
+      deadline: "",
+      completionRate: 20,
+    });
+    expect(created.success).toBe(true);
   });
 
   it("rejects the toggle when the insert does not commit", async () => {

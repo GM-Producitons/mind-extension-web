@@ -19,6 +19,7 @@ import {
   Sun,
   Bell,
   LogOut,
+  Activity,
   CalendarDays,
   Users,
 } from "lucide-react";
@@ -75,6 +76,11 @@ export default function SettingsButton() {
       name: "Schedule",
       icon: <CalendarDays className="h-5 w-5" />,
       href: "/schedule",
+    },
+    {
+      name: "Activity",
+      icon: <Activity className="h-5 w-5" />,
+      href: "/activity",
     },
     {
       name: "Notifications",

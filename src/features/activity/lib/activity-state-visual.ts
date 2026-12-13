@@ -11,10 +11,15 @@ import {
   Users,
   Wrench,
 } from "lucide-react";
-import type { StoredActivityState } from "./activity-states";
+import { STATUS_TOTAL_LABELS, type StoredActivityState } from "./activity-states";
 
 export function activityStateColor(state: StoredActivityState): string {
   return `var(--activity-${state})`;
+}
+
+export function activityBlockLabel(state: StoredActivityState): string {
+  const label = STATUS_TOTAL_LABELS[state];
+  return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 export const ACTIVITY_STATE_ICONS: Record<StoredActivityState, LucideIcon> = {

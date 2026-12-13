@@ -29,7 +29,7 @@ interface DockApp {
   onClickFunction?: () => void | Promise<void>;
 }
 
-const PINNED_HREFS = ["/myinsta", "/pace", "/people", "/flashcards"];
+const PINNED_HREFS = ["/myinsta", "/pace", "/people", "/activity"];
 
 function isHomePath(pathname: string) {
   return (

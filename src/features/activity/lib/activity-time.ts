@@ -198,3 +198,45 @@ export function toStatusJson(summary: DaySummary): ActivityStatusJson {
 export function msToMinutes(ms: number): number {
   return Math.floor(Math.max(0, ms) / 60_000);
 }
+
+export const FIVE_MINUTES_MS = 5 * 60 * 1000;
+
+export function cairoDayKey(at: Date): string {
+  const parts = cairoParts(at);
+  const month = String(parts.month).padStart(2, "0");
+  const day = String(parts.day).padStart(2, "0");
+  return `${parts.year}-${month}-${day}`;
+}
+
+/** Midnight Cairo for a `YYYY-MM-DD` key, or null when the key is not a real day. */
+export function cairoDayFromKey(key: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const probe = new Date(Date.UTC(year, month - 1, day, 10, 0, 0));
+  const start = cairoDayStart(probe);
+  const parts = cairoParts(start);
+  if (parts.year !== year || parts.month !== month || parts.day !== day) return null;
+  return start;
+}
+
+/** Nearest Cairo 5-minute mark. Half-minutes round away from zero. */
+export function snapCairoFiveMinutes(at: Date): Date {
+  const parts = cairoParts(at);
+  const intoHourMs =
+    (parts.minute * 60 + parts.second) * 1000 + at.getMilliseconds();
+  const snapped = Math.round(intoHourMs / FIVE_MINUTES_MS) * FIVE_MINUTES_MS;
+  return new Date(at.getTime() + (snapped - intoHourMs));
+}
+
+/** `10AM` on the hour, `11:20AM` otherwise. */
+export function formatCairoClock(at: Date): string {
+  const parts = cairoParts(at);
+  const suffix = parts.hour < 12 ? "AM" : "PM";
+  const hour = parts.hour % 12 || 12;
+  if (parts.minute === 0) return `${hour}${suffix}`;
+  return `${hour}:${String(parts.minute).padStart(2, "0")}${suffix}`;
+}

@@ -41,11 +41,40 @@ export interface OutboxItem {
   lastError?: string;
 }
 
+export interface CachedFajr {
+  day: string;
+  at: number;
+}
+
+export interface CachedActivityDay {
+  day: string;
+  fajrAt: number;
+  nextFajrAt: number;
+  sessions: {
+    id: string;
+    startedAt: number;
+    endedAt: number | null;
+    state: string;
+    open: boolean;
+    missionId: string | null;
+  }[];
+  missions: {
+    id: string;
+    name: string;
+    priority: number;
+    deadline: string | null;
+    completionRate: number;
+  }[];
+  savedAt: number;
+}
+
 class OfflineDatabase extends Dexie {
   session!: Table<OfflineSession, string>;
   posts!: Table<OfflinePost, string>;
   images!: Table<OfflineImage, string>;
   outbox!: Table<OutboxItem, string>;
+  fajr!: Table<CachedFajr, string>;
+  activityDays!: Table<CachedActivityDay, string>;
 
   constructor() {
     super("mind-extension");
@@ -54,6 +83,14 @@ class OfflineDatabase extends Dexie {
       posts: "clientId, userId, remoteId, pending",
       images: "id, postClientId, pathname",
       outbox: "id, userId, kind, entityId",
+    });
+    this.version(2).stores({
+      session: "id",
+      posts: "clientId, userId, remoteId, pending",
+      images: "id, postClientId, pathname",
+      outbox: "id, userId, kind, entityId",
+      fajr: "day",
+      activityDays: "day",
     });
   }
 }
