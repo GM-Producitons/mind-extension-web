@@ -17,6 +17,7 @@ import {
   listSeams,
   planBoundaryMove,
   planInsertAt,
+  type DayRow,
   type EditableSession,
 } from "../lib/activity-day-edit";
 import type { MissionRecord } from "../lib/missions.repository";
@@ -28,12 +29,33 @@ import {
 } from "../lib/activity-time";
 import { useDayTimeline } from "../hooks/use-day-timeline";
 import { MissionDrawers } from "./MissionDrawers";
-import { FreeBlock, InsertSeam, PX_PER_FIVE_MIN, TimelineBlock } from "./TimelineBlock";
+import {
+  BoundaryHandle,
+  FreeBlock,
+  InsertSeam,
+  PX_PER_FIVE_MIN,
+  TimelineBlock,
+} from "./TimelineBlock";
 
 function shiftDay(key: string, days: number): string {
   const start = cairoDayFromKey(key);
   if (!start) return key;
   return cairoDayKey(addCairoDays(start, days));
+}
+
+function seamDrag(rows: DayRow[], index: number, blocks: EditableSession[]) {
+  const next = rows[index + 1];
+  if (!next) return null;
+  const row = rows[index];
+  if (row.kind === "session") {
+    const block = blocks.find((item) => item.id === row.id);
+    if (!block || block.endedAt == null) return null;
+    return { block, edge: "end" as const };
+  }
+  if (next.kind !== "session") return null;
+  const block = blocks.find((item) => item.id === next.id);
+  if (!block) return null;
+  return { block, edge: "start" as const };
 }
 
 function dayMark(key: string) {
@@ -258,7 +280,8 @@ export function DayTimelinePage() {
         <p className="px-3 py-6 text-xs text-muted-foreground">No blocks</p>
       ) : rows.length === 0 ? null : (
         <div className="flex flex-col">
-          {rows.map((row) => {
+          {rows.map((row, index) => {
+            const drag = seamDrag(rows, index, blocks);
             const duration = row.end - row.start;
             const units = Math.max(row.live ? 1 : 1, Math.round(duration / FIVE_MINUTES_MS));
             const height = units * PX_PER_FIVE_MIN;
@@ -277,13 +300,20 @@ export function DayTimelinePage() {
                       onInsert={(state) => void timeline.insertAt(row.start, state)}
                     />
                   ) : null}
-                  <FreeBlock
-                    height={height}
-                    live={row.live}
-                    startClock={startClock}
-                    endClock={endClock}
-                    durationMs={duration}
-                  />
+                  <div className="relative">
+                    <FreeBlock
+                      height={height}
+                      live={row.live}
+                      startClock={startClock}
+                      endClock={endClock}
+                      durationMs={duration}
+                    />
+                    {drag ? (
+                      <BoundaryHandle
+                        onPointerDown={(event) => onEdgeDown(drag.block, drag.edge, event)}
+                      />
+                    ) : null}
+                  </div>
                   {below ? (
                     <InsertSeam
                       label="Insert below"
@@ -297,20 +327,26 @@ export function DayTimelinePage() {
             if (!block) return null;
             return (
               <div key={row.id}>
-                <TimelineBlock
-                  block={block}
-                  height={height}
-                  live={row.live}
-                  startClock={startClock}
-                  endClock={endClock}
-                  durationMs={duration}
-                  missionName={missionName(block.missionId)}
-                  dropTarget={ghost?.over === block.id}
-                  dragging={dragging}
-                  onChangeState={(state) => void timeline.changeState(block.id, state)}
-                  onClearMission={() => void timeline.assignMission(block.id, null)}
-                  onEdgeDown={(edge, event) => onEdgeDown(block, edge, event)}
-                />
+                <div className="relative">
+                  <TimelineBlock
+                    block={block}
+                    height={height}
+                    live={row.live}
+                    startClock={startClock}
+                    endClock={endClock}
+                    durationMs={duration}
+                    missionName={missionName(block.missionId)}
+                    dropTarget={ghost?.over === block.id}
+                    dragging={dragging}
+                    onChangeState={(state) => void timeline.changeState(block.id, state)}
+                    onClearMission={() => void timeline.assignMission(block.id, null)}
+                  />
+                  {drag ? (
+                    <BoundaryHandle
+                      onPointerDown={(event) => onEdgeDown(drag.block, drag.edge, event)}
+                    />
+                  ) : null}
+                </div>
                 {seams.has(block.id) ? (
                   <InsertSeam
                     onInsert={(state) => void timeline.insertBlock(block.id, state)}

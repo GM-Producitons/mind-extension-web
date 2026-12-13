@@ -230,6 +230,20 @@
     0 0 16px rgba(34, 211, 238, 0.45);
 }
 
+@keyframes me-live-dash {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(22px, 0, 0);
+  }
+}
+
+.me-live-dash {
+  animation: me-live-dash 0.7s linear infinite;
+  will-change: transform;
+}
+
 .timeline-cosmic-scroll::-webkit-scrollbar-thumb:hover {
   background: linear-gradient(
     120deg,

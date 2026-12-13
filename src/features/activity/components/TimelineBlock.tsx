@@ -1,12 +1,19 @@
 "use client";
 
 import { useState } from "react";
+import { UnfoldVertical } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import type { EditableSession } from "../lib/activity-day-edit";
 import { STORED_ACTIVITY_STATES, type StoredActivityState } from "../lib/activity-states";
@@ -36,24 +43,20 @@ function liveDash(color: string) {
 }
 
 function LiveDash({ color }: { color: string }) {
-  const reduceMotion = useReducedMotion();
   return (
-    <motion.div
+    <div
       aria-hidden
-      className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-0.5"
-      style={{ backgroundImage: liveDash(color) }}
-      initial={false}
-      animate={
-        reduceMotion
-          ? { backgroundPositionX: "0px" }
-          : { backgroundPositionX: ["0px", `${DASH_PERIOD_PX}px`] }
-      }
-      transition={
-        reduceMotion
-          ? { duration: 0 }
-          : { duration: 0.7, repeat: Infinity, ease: "linear" }
-      }
-    />
+      className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-0.5 overflow-hidden"
+    >
+      <div
+        className="me-live-dash absolute top-0 h-full"
+        style={{
+          left: `-${DASH_PERIOD_PX}px`,
+          width: `calc(100% + ${DASH_PERIOD_PX * 2}px)`,
+          backgroundImage: liveDash(color),
+        }}
+      />
+    </div>
   );
 }
 
@@ -95,6 +98,30 @@ function StatePicker({
   );
 }
 
+export function BoundaryHandle({
+  onPointerDown,
+}: {
+  onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => void;
+}) {
+  return (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            aria-label="Move edge"
+            className="absolute right-[6.25rem] bottom-0 z-30 flex h-3.5 w-8 translate-y-1/2 touch-none items-center justify-center rounded-full border border-border bg-card text-muted-foreground"
+            onPointerDown={onPointerDown}
+          >
+            <UnfoldVertical className="size-3" aria-hidden />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent>Move edge</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
+
 export function InsertSeam({
   onInsert,
   label = "Insert block",
@@ -127,7 +154,6 @@ export function TimelineBlock({
   dragging,
   onChangeState,
   onClearMission,
-  onEdgeDown,
 }: {
   block: EditableSession;
   height: number;
@@ -140,7 +166,6 @@ export function TimelineBlock({
   dragging: boolean;
   onChangeState: (state: StoredActivityState) => void;
   onClearMission: () => void;
-  onEdgeDown: (edge: "start" | "end", event: React.PointerEvent<HTMLButtonElement>) => void;
 }) {
   const reduceMotion = useReducedMotion();
   const color = activityStateColor(block.state);
@@ -184,15 +209,9 @@ export function TimelineBlock({
           }
         />
       ) : null}
-      <button
-        type="button"
-        aria-label="Drag start"
-        className="absolute inset-x-0 top-0 z-10 h-2.5 cursor-ns-resize touch-none"
-        onPointerDown={(event) => onEdgeDown("start", event)}
-      />
       {fitted ? (
         <div
-          className="absolute inset-0 flex items-center px-1.5"
+          className="absolute inset-0 flex items-center px-1.5 pr-36"
           style={
             live
               ? { maskImage: LIVE_MASK, WebkitMaskImage: LIVE_MASK }
@@ -211,6 +230,9 @@ export function TimelineBlock({
                 aria-hidden
               />
               <span className="truncate">{activityBlockLabel(block.state)}</span>
+              <span className="shrink-0 text-muted-foreground">
+                {formatStatusDuration(durationMs)}
+              </span>
             </button>
           </StatePicker>
         </div>
@@ -244,7 +266,7 @@ export function TimelineBlock({
               </button>
             ) : null}
           </div>
-          <div className="pointer-events-none absolute top-0.5 right-1.5 bottom-0.5 flex flex-col justify-between text-[10px] tabular-nums text-muted-foreground">
+          <div className="pointer-events-none absolute top-0.5 right-1.5 bottom-0.5 flex w-[5.5rem] flex-col items-end justify-between text-right text-[10px] tabular-nums text-muted-foreground">
             {short ? (
               <span>
                 {startClock}–{endClock}
@@ -257,14 +279,6 @@ export function TimelineBlock({
             )}
           </div>
         </>
-      )}
-      {block.endedAt == null ? null : (
-        <button
-          type="button"
-          aria-label="Drag end"
-          className="absolute inset-x-0 bottom-0 z-10 h-2.5 cursor-ns-resize touch-none"
-          onPointerDown={(event) => onEdgeDown("end", event)}
-        />
       )}
     </div>
   );
@@ -298,9 +312,13 @@ export function FreeBlock({
     >
       {live ? <LiveDash color={color} /> : null}
       {fitted ? (
-        <div className="absolute inset-0 flex items-center px-1.5">
-          <span className="truncate text-muted-foreground" style={{ fontSize: titlePx, lineHeight: 1 }}>
-            Free
+        <div className="absolute inset-0 flex items-center px-1.5 pr-36">
+          <span
+            className="flex min-w-0 items-center gap-0.5 text-muted-foreground"
+            style={{ fontSize: titlePx, lineHeight: 1 }}
+          >
+            <span className="truncate">Free</span>
+            <span className="shrink-0">{formatStatusDuration(durationMs)}</span>
           </span>
         </div>
       ) : (
@@ -311,7 +329,7 @@ export function FreeBlock({
               {formatStatusDuration(durationMs)}
             </span>
           </div>
-          <div className="pointer-events-none absolute top-0.5 right-1.5 bottom-0.5 flex flex-col justify-between text-[10px] tabular-nums text-muted-foreground">
+          <div className="pointer-events-none absolute top-0.5 right-1.5 bottom-0.5 flex w-[5.5rem] flex-col items-end justify-between text-right text-[10px] tabular-nums text-muted-foreground">
             {short ? (
               <span>
                 {startClock}–{endClock}
