@@ -1,4 +1,6 @@
 import {
+  parseActivityDetail,
+  sameStoredActivity,
   STORED_ACTIVITY_STATES,
   type StoredActivityState,
 } from "./activity-states";
@@ -16,6 +18,7 @@ export interface EditableSession {
   startedAt: number;
   endedAt: number | null;
   state: StoredActivityState;
+  detail: string | null;
   open: boolean;
   missionId: string | null;
 }
@@ -26,7 +29,8 @@ export type DayEditError =
   | "crosses"
   | "too_short"
   | "no_seam"
-  | "bad_state";
+  | "bad_state"
+  | "missing_detail";
 
 export interface DayEditPlan {
   updates: EditableSession[];
@@ -184,8 +188,11 @@ export function planInsert(
   afterSessionId: string,
   state: string,
   now: Date,
+  detail?: unknown,
 ): DayEditResult {
   if (!isStoredState(state)) return fail("bad_state");
+  const parsed = parseActivityDetail(state, detail);
+  if (!parsed.ok) return fail("missing_detail");
   const sorted = sortSessions(sessions);
   const index = sorted.findIndex((session) => session.id === afterSessionId);
   if (index < 0) return fail("not_found");
@@ -208,6 +215,7 @@ export function planInsert(
         startedAt: cut,
         endedAt: cut + FIVE_MINUTES_MS,
         state,
+        detail: parsed.detail,
         open: false,
         missionId: null,
       },
@@ -222,6 +230,7 @@ export function planInsert(
         startedAt: cut - FIVE_MINUTES_MS,
         endedAt: cut,
         state,
+        detail: parsed.detail,
         open: false,
         missionId: null,
       },
@@ -238,8 +247,11 @@ export function planInsertAt(
   startedAt: number,
   state: string,
   now: Date,
+  detail?: unknown,
 ): DayEditResult {
   if (!isStoredState(state)) return fail("bad_state");
+  const parsed = parseActivityDetail(state, detail);
+  if (!parsed.ok) return fail("missing_detail");
   if (!Number.isFinite(startedAt)) return fail("no_seam");
   const nowMs = now.getTime();
   const endedAt = startedAt + FIVE_MINUTES_MS;
@@ -255,6 +267,7 @@ export function planInsertAt(
       startedAt,
       endedAt,
       state,
+      detail: parsed.detail,
       open: false,
       missionId: null,
     },
@@ -279,13 +292,20 @@ export function planSetState(
   sessions: readonly EditableSession[],
   sessionId: string,
   state: string,
+  detail?: unknown,
 ): DayEditResult {
   if (!isStoredState(state)) return fail("bad_state");
   const session = sessions.find((item) => item.id === sessionId);
   if (!session) return fail("not_found");
-  if (session.state === state) return ok(emptyPlan());
+  const incoming =
+    state === "other" && detail === undefined ? session.detail : detail;
+  const parsed = parseActivityDetail(state, incoming);
+  if (!parsed.ok) return fail("missing_detail");
+  if (sameStoredActivity(session, { state, detail: parsed.detail })) {
+    return ok(emptyPlan());
+  }
   return ok({
-    updates: [{ ...session, state }],
+    updates: [{ ...session, state, detail: parsed.detail }],
     insert: null,
     deleteIds: [],
   });

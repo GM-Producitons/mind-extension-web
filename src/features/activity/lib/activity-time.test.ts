@@ -27,6 +27,7 @@ function span(
     startedAt: at(startedAt),
     endedAt: endedAt ? at(endedAt) : null,
     state,
+    detail: state === "other" ? "Gym" : null,
   };
 }
 
@@ -169,5 +170,24 @@ describe("toStatusJson", () => {
       totals: { studying: 42 },
       freeMinutes: 840,
     });
+  });
+
+  it("returns the other title while Gym is current", () => {
+    const now = at("2026-01-15T12:42:00.000Z");
+    const summary = summarizeDay(
+      [span("2026-01-15T12:00:00.000Z", null, "other")],
+      at("2026-01-15T11:00:00.000Z"),
+      now,
+    );
+
+    expect(toStatusJson(summary)).toEqual({
+      state: "other",
+      detail: "Gym",
+      since: "2026-01-15T12:00:00.000Z",
+      currentMinutes: 42,
+      totals: { other: 42 },
+      freeMinutes: 840,
+    });
+    expect(summary.totalsMs.other).toBe(42 * MINUTE);
   });
 });

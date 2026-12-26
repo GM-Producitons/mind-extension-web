@@ -29,6 +29,7 @@ function session(
     startedAt: at(startedAt),
     endedAt: endedAt ? at(endedAt) : null,
     state,
+    detail: state === "other" ? "Gym" : null,
     open: endedAt == null,
     missionId: null,
   };
@@ -349,5 +350,70 @@ describe("planSetState", () => {
   it("rejects a state that is not stored", () => {
     const day = [session("a", "2026-01-15T06:00:00.000Z", "2026-01-15T07:00:00.000Z")];
     expect(planSetState(day, "a", "free")).toEqual({ ok: false, reason: "bad_state" });
+  });
+
+  it("requires a title when changing a block to other", () => {
+    const day = [session("a", "2026-01-15T06:00:00.000Z", "2026-01-15T07:00:00.000Z")];
+    expect(planSetState(day, "a", "other")).toEqual({
+      ok: false,
+      reason: "missing_detail",
+    });
+  });
+
+  it("keeps the current title when other is set again without a new one", () => {
+    const day = [
+      session("a", "2026-01-15T06:00:00.000Z", "2026-01-15T07:00:00.000Z", "other"),
+    ];
+    expect(planSetState(day, "a", "other")).toEqual({
+      ok: true,
+      plan: { updates: [], insert: null, deleteIds: [] },
+    });
+  });
+
+  it("changes Gym to Reading", () => {
+    const day = [
+      session("a", "2026-01-15T06:00:00.000Z", "2026-01-15T07:00:00.000Z", "other"),
+    ];
+    const planned = planSetState(day, "a", "other", "Reading");
+    expect(planned.ok).toBe(true);
+    if (!planned.ok) return;
+    expect(planned.plan.updates[0]).toMatchObject({
+      state: "other",
+      detail: "Reading",
+    });
+  });
+
+  it("clears the title when leaving other", () => {
+    const day = [
+      session("a", "2026-01-15T06:00:00.000Z", "2026-01-15T07:00:00.000Z", "other"),
+    ];
+    const planned = planSetState(day, "a", "work");
+    expect(planned.ok).toBe(true);
+    if (!planned.ok) return;
+    expect(planned.plan.updates[0]).toMatchObject({ state: "work", detail: null });
+  });
+});
+
+describe("planInsert other", () => {
+  it("requires a title", () => {
+    const day = [
+      session("a", "2026-01-15T06:00:00.000Z", "2026-01-15T07:00:00.000Z"),
+      session("b", "2026-01-15T07:00:00.000Z", "2026-01-15T08:00:00.000Z"),
+    ];
+    expect(planInsert(day, "a", "other", now)).toEqual({
+      ok: false,
+      reason: "missing_detail",
+    });
+  });
+
+  it("stores the title on the inserted block", () => {
+    const day = [
+      session("a", "2026-01-15T06:00:00.000Z", "2026-01-15T07:00:00.000Z"),
+      session("b", "2026-01-15T07:00:00.000Z", "2026-01-15T08:00:00.000Z"),
+    ];
+    const planned = planInsert(day, "a", "other", now, "Gym");
+    expect(planned.ok).toBe(true);
+    if (!planned.ok) return;
+    expect(planned.plan.insert).toMatchObject({ state: "other", detail: "Gym" });
   });
 });

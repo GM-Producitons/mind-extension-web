@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { UnfoldVertical } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
+import { Input } from "@/components/ui/input";
 import {
   Popover,
   PopoverContent,
@@ -62,37 +63,91 @@ function LiveDash({ color }: { color: string }) {
 
 function StatePicker({
   onPick,
+  currentDetail,
   children,
 }: {
-  onPick: (state: StoredActivityState) => void;
+  onPick: (state: StoredActivityState, detail: string | null) => void;
+  currentDetail?: string | null;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const [naming, setNaming] = useState(false);
+  const [title, setTitle] = useState("");
+
+  const close = () => {
+    setOpen(false);
+    setNaming(false);
+    setTitle("");
+  };
+
+  const saveOther = () => {
+    const detail = title.trim();
+    if (!detail) return;
+    close();
+    onPick("other", detail);
+  };
+
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) close();
+        else setOpen(true);
+      }}
+    >
       <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent className="w-40 p-1" align="start">
-        {STORED_ACTIVITY_STATES.map((state) => {
-          const Icon = ACTIVITY_STATE_ICONS[state];
-          return (
+      <PopoverContent className="w-44 p-1" align="start">
+        {naming ? (
+          <form
+            className="flex flex-col gap-1 p-1"
+            onSubmit={(event) => {
+              event.preventDefault();
+              saveOther();
+            }}
+          >
+            <Input
+              autoFocus
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder="Title"
+              aria-label="Title"
+              className="h-7 text-xs"
+            />
             <button
-              key={state}
-              type="button"
-              className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-accent"
-              onClick={() => {
-                setOpen(false);
-                onPick(state);
-              }}
+              type="submit"
+              className="rounded-md px-2 py-1 text-left text-xs hover:bg-accent"
             >
-              <Icon
-                className="size-3.5"
-                style={{ color: activityStateColor(state) }}
-                aria-hidden
-              />
-              {activityBlockLabel(state)}
+              Save
             </button>
-          );
-        })}
+          </form>
+        ) : (
+          STORED_ACTIVITY_STATES.map((state) => {
+            const Icon = ACTIVITY_STATE_ICONS[state];
+            return (
+              <button
+                key={state}
+                type="button"
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-accent"
+                onClick={() => {
+                  if (state === "other") {
+                    setTitle(currentDetail ?? "");
+                    setNaming(true);
+                    return;
+                  }
+                  close();
+                  onPick(state, null);
+                }}
+              >
+                <Icon
+                  className="size-3.5"
+                  style={{ color: activityStateColor(state) }}
+                  aria-hidden
+                />
+                {activityBlockLabel(state)}
+              </button>
+            );
+          })
+        )}
       </PopoverContent>
     </Popover>
   );
@@ -126,7 +181,7 @@ export function InsertSeam({
   onInsert,
   label = "Insert block",
 }: {
-  onInsert: (state: StoredActivityState) => void;
+  onInsert: (state: StoredActivityState, detail: string | null) => void;
   label?: string;
 }) {
   return (
@@ -164,12 +219,13 @@ export function TimelineBlock({
   missionName: string | null;
   dropTarget: boolean;
   dragging: boolean;
-  onChangeState: (state: StoredActivityState) => void;
+  onChangeState: (state: StoredActivityState, detail: string | null) => void;
   onClearMission: () => void;
 }) {
   const reduceMotion = useReducedMotion();
   const color = activityStateColor(block.state);
   const Icon = ACTIVITY_STATE_ICONS[block.state];
+  const label = activityBlockLabel(block.state, block.detail);
   const fitted = height < LABEL_MIN_PX;
   const titlePx = fittedTitlePx(height);
   const short = height < 48;
@@ -218,7 +274,7 @@ export function TimelineBlock({
               : undefined
           }
         >
-          <StatePicker onPick={onChangeState}>
+          <StatePicker onPick={onChangeState} currentDetail={block.detail}>
             <button
               type="button"
               className="flex min-w-0 items-center gap-0.5"
@@ -229,7 +285,7 @@ export function TimelineBlock({
                 style={{ color, width: titlePx, height: titlePx }}
                 aria-hidden
               />
-              <span className="truncate">{activityBlockLabel(block.state)}</span>
+              <span className="truncate">{label}</span>
               <span className="shrink-0 text-muted-foreground">
                 {formatStatusDuration(durationMs)}
               </span>
@@ -246,10 +302,10 @@ export function TimelineBlock({
                 : undefined
             }
           >
-            <StatePicker onPick={onChangeState}>
+            <StatePicker onPick={onChangeState} currentDetail={block.detail}>
               <button type="button" className="flex min-w-0 items-center gap-1">
                 <Icon className="size-3.5 shrink-0" style={{ color }} aria-hidden />
-                <span className="truncate text-xs">{activityBlockLabel(block.state)}</span>
+                <span className="truncate text-xs">{label}</span>
               </button>
             </StatePicker>
             <span className="shrink-0 text-[10px] text-muted-foreground">

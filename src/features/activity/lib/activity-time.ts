@@ -13,10 +13,12 @@ export interface ActivitySessionSpan {
   startedAt: Date;
   endedAt: Date | null;
   state: StoredActivityState;
+  detail: string | null;
 }
 
 export interface DaySummary {
   currentState: ActivityState;
+  currentDetail: string | null;
   currentStateMs: number;
   since: Date;
   totalsMs: Record<StoredActivityState, number>;
@@ -25,6 +27,7 @@ export interface DaySummary {
 
 export interface ActivityStatusJson {
   state: ActivityState;
+  detail?: string;
   since: string;
   currentMinutes: number;
   totals: Partial<Record<StoredActivityState, number>>;
@@ -131,6 +134,7 @@ export function summarizeDay(
   if (open) {
     return {
       currentState: open.state,
+      currentDetail: open.state === "other" ? open.detail : null,
       currentStateMs: Math.max(0, now.getTime() - open.startedAt.getTime()),
       since: open.startedAt,
       totalsMs,
@@ -141,6 +145,7 @@ export function summarizeDay(
   const freeSince = lastEndedAt ?? dayStart;
   return {
     currentState: "free",
+    currentDetail: null,
     currentStateMs: Math.max(0, now.getTime() - freeSince.getTime()),
     since: freeSince,
     totalsMs,
@@ -166,7 +171,7 @@ export function formatStatusDuration(ms: number): string {
 
 export function formatStatusLine(summary: DaySummary): string {
   const parts: string[] = [
-    `${formatCurrentStateHeading(summary.currentState)} ${formatStatusDuration(summary.currentStateMs)}`,
+    `${formatCurrentStateHeading(summary.currentState, summary.currentDetail)} ${formatStatusDuration(summary.currentStateMs)}`,
   ];
 
   for (const state of STORED_ACTIVITY_STATES) {
@@ -188,6 +193,9 @@ export function toStatusJson(summary: DaySummary): ActivityStatusJson {
 
   return {
     state: summary.currentState,
+    ...(summary.currentState === "other" && summary.currentDetail
+      ? { detail: summary.currentDetail }
+      : {}),
     since: summary.since.toISOString(),
     currentMinutes: Math.floor(summary.currentStateMs / 60_000),
     totals,

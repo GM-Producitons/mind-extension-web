@@ -9,6 +9,7 @@ export const ACTIVITY_STATES = [
   "college",
   "training",
   "sleep",
+  "other",
   "free",
 ] as const;
 
@@ -39,6 +40,33 @@ export function isActivityState(value: string): value is ActivityState {
   return STATE_SET.has(value);
 }
 
+const DETAIL_MAX = 80;
+
+export type ActivityDetailResult =
+  | { ok: true; detail: string | null }
+  | { ok: false };
+
+/** Other needs a non-empty title. Every other state stores no title. */
+export function parseActivityDetail(
+  state: ActivityState,
+  raw: unknown,
+): ActivityDetailResult {
+  if (state !== "other") return { ok: true, detail: null };
+  if (typeof raw !== "string") return { ok: false };
+  const detail = raw.trim();
+  if (!detail || detail.length > DETAIL_MAX) return { ok: false };
+  return { ok: true, detail };
+}
+
+export function sameStoredActivity(
+  left: { state: string; detail?: string | null },
+  right: { state: string; detail?: string | null },
+): boolean {
+  if (left.state !== right.state) return false;
+  if (left.state !== "other") return true;
+  return (left.detail ?? "") === (right.detail ?? "");
+}
+
 /** Short labels for today's totals in the status line. */
 export const STATUS_TOTAL_LABELS: Record<StoredActivityState, string> = {
   work: "work",
@@ -51,6 +79,7 @@ export const STATUS_TOTAL_LABELS: Record<StoredActivityState, string> = {
   college: "college",
   training: "training",
   sleep: "sleep",
+  other: "other",
 };
 
 export const ACTIVITY_ROLLUP_LABELS = {
@@ -102,8 +131,12 @@ export function rollupTotals(
   };
 }
 
-export function formatCurrentStateHeading(state: ActivityState): string {
+export function formatCurrentStateHeading(
+  state: ActivityState,
+  detail?: string | null,
+): string {
   if (state === "free") return "FREE";
+  if (state === "other" && detail) return detail.toUpperCase();
   return state.replaceAll("_", " ").toUpperCase();
 }
 
@@ -119,5 +152,6 @@ export function emptyStateTotalsMs(): Record<StoredActivityState, number> {
     college: 0,
     training: 0,
     sleep: 0,
+    other: 0,
   };
 }

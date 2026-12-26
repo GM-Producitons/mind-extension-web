@@ -50,6 +50,7 @@ export async function POST(request: Request) {
     events.push({
       eventId: item.eventId,
       state: item.state,
+      detail: "detail" in item ? item.detail : undefined,
       timestamp: item.timestamp,
     });
   }

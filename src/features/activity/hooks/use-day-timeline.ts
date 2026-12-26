@@ -137,8 +137,16 @@ export function useDayTimeline() {
   );
 
   const insertBlock = useCallback(
-    async (afterSessionId: string, state: StoredActivityState) => {
-      const result = await insertSessionBlockAction({ afterSessionId, state });
+    async (
+      afterSessionId: string,
+      state: StoredActivityState,
+      detail: string | null,
+    ) => {
+      const result = await insertSessionBlockAction({
+        afterSessionId,
+        state,
+        detail,
+      });
       if (!result.success) {
         toast.error(result.error);
         return false;
@@ -150,10 +158,11 @@ export function useDayTimeline() {
   );
 
   const insertAt = useCallback(
-    async (at: number, state: StoredActivityState) => {
+    async (at: number, state: StoredActivityState, detail: string | null) => {
       const result = await insertFreeBlockAction({
         at: new Date(at).toISOString(),
         state,
+        detail,
       });
       if (!result.success) {
         toast.error(result.error);
@@ -166,14 +175,20 @@ export function useDayTimeline() {
   );
 
   const changeState = useCallback(
-    async (sessionId: string, state: StoredActivityState) => {
+    async (
+      sessionId: string,
+      state: StoredActivityState,
+      detail: string | null,
+    ) => {
       const previous = sessions;
       setSessions((current) =>
         current.map((session) =>
-          session.id === sessionId ? { ...session, state } : session,
+          session.id === sessionId
+            ? { ...session, state, detail: state === "other" ? detail : null }
+            : session,
         ),
       );
-      const result = await setSessionStateAction({ sessionId, state });
+      const result = await setSessionStateAction({ sessionId, state, detail });
       if (!result.success) {
         setSessions(previous);
         toast.error(result.error);

@@ -1,4 +1,8 @@
-import type { ActivityState, StoredActivityState } from "./activity-states";
+import {
+  sameStoredActivity,
+  type ActivityState,
+  type StoredActivityState,
+} from "./activity-states";
 
 /** One stored block on the single activity timeline. Times are milliseconds. */
 export interface TimelineSession {
@@ -6,6 +10,7 @@ export interface TimelineSession {
   startedAt: number;
   endedAt: number | null;
   state: StoredActivityState;
+  detail: string | null;
   open: boolean;
 }
 
@@ -18,7 +23,7 @@ export interface TimelineSession {
  */
 export function applyTapToSessions(
   sessions: readonly TimelineSession[],
-  tap: { at: number; state: ActivityState },
+  tap: { at: number; state: ActivityState; detail?: string | null },
 ): TimelineSession[] {
   const next = sessions.map((session) => ({ ...session, open: false }));
 
@@ -40,16 +45,32 @@ export function applyTapToSessions(
 
   if (tap.state !== "free") {
     const stored = tap.state;
+    const detail = stored === "other" ? (tap.detail ?? null) : null;
     const existing = next.find(
-      (session) => session.startedAt === tap.at && session.state === stored,
+      (session) =>
+        session.startedAt === tap.at &&
+        sameStoredActivity(session, { state: stored, detail }),
     );
-    if (!existing) {
-      next.push({
-        startedAt: tap.at,
-        endedAt: null,
-        state: stored,
-        open: false,
-      });
+    if (existing) {
+      existing.detail = detail;
+    } else {
+      const sameStartOther = next.find(
+        (session) =>
+          session.startedAt === tap.at &&
+          session.state === "other" &&
+          stored === "other",
+      );
+      if (sameStartOther) {
+        sameStartOther.detail = detail;
+      } else {
+        next.push({
+          startedAt: tap.at,
+          endedAt: null,
+          state: stored,
+          detail,
+          open: false,
+        });
+      }
     }
   }
 

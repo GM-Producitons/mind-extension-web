@@ -12,6 +12,7 @@ export interface ActivitySessionDocument extends mongoose.Document {
   startedAt: Date;
   endedAt: Date | null;
   state: StoredActivityState;
+  detail: string | null;
   open: boolean;
   missionId: mongoose.Types.ObjectId | null;
 }
@@ -25,6 +26,8 @@ const ActivitySessionSchema = new Schema<ActivitySessionDocument>(
       required: true,
       enum: storedStates,
     },
+    // Custom title when state is other. Null for every other state.
+    detail: { type: String, default: null },
     // True only while the session is open. Exists so the partial index can
     // reject a second open session. Reads still use endedAt.
     open: { type: Boolean, default: false },

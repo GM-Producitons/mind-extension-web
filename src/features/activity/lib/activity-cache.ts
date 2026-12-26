@@ -30,10 +30,14 @@ function asView(day: CachedActivityDay, fajrWeek: FajrMark[]): CachedDayView {
     day: day.day,
     fajrAt: day.fajrAt,
     nextFajrAt: day.nextFajrAt,
-    sessions: day.sessions.map((session) => ({
-      ...session,
-      state: asState(session.state),
-    })),
+    sessions: day.sessions.map((session) => {
+      const state = asState(session.state);
+      return {
+        ...session,
+        state,
+        detail: state === "other" ? (session.detail ?? null) : null,
+      };
+    }),
     missions: day.missions,
     fajrWeek,
   };

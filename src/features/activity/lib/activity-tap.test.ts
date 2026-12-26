@@ -19,12 +19,18 @@ function block(
     endedAt:
       endHour == null || endMinute == null ? null : at(endHour, endMinute),
     state,
+    detail: null,
     open: endHour == null,
   };
 }
 
 function applyAll(
-  taps: { hour: number; minute: number; state: ActivityState }[],
+  taps: {
+    hour: number;
+    minute: number;
+    state: ActivityState;
+    detail?: string | null;
+  }[],
   start: TimelineSession[] = [],
 ): TimelineSession[] {
   return taps.reduce(
@@ -32,6 +38,7 @@ function applyAll(
       applyTapToSessions(sessions, {
         at: at(tap.hour, tap.minute),
         state: tap.state,
+        detail: tap.detail,
       }),
     start,
   );
@@ -170,5 +177,40 @@ describe("applyTapToSessions", () => {
     const once = applyTapToSessions([], { at: at(10, 16), state: "praying" });
     const twice = applyTapToSessions(once, { at: at(10, 16), state: "praying" });
     expect(twice).toHaveLength(1);
+  });
+
+  it("closes Gym and opens Reading when the other title changes", () => {
+    const sessions = applyAll([
+      { hour: 10, minute: 16, state: "other", detail: "Gym" },
+      { hour: 11, minute: 0, state: "other", detail: "Reading" },
+    ]);
+
+    expect(sessions.map((session) => [session.state, session.detail, session.startedAt, session.endedAt])).toEqual([
+      ["other", "Gym", at(10, 16), at(11, 0)],
+      ["other", "Reading", at(11, 0), null],
+    ]);
+    expect(sessions.filter((session) => session.open)).toHaveLength(1);
+    expect(overlaps(sessions)).toBe(false);
+  });
+
+  it("does not treat a different other title at the same start as a duplicate", () => {
+    const gym = applyTapToSessions([], {
+      at: at(10, 16),
+      state: "other",
+      detail: "Gym",
+    });
+    const reading = applyTapToSessions(gym, {
+      at: at(10, 16),
+      state: "other",
+      detail: "Reading",
+    });
+
+    expect(reading).toHaveLength(1);
+    expect(reading[0]).toMatchObject({
+      state: "other",
+      detail: "Reading",
+      startedAt: at(10, 16),
+      open: true,
+    });
   });
 });
