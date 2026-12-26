@@ -297,7 +297,9 @@ export function DayTimelinePage() {
                   {above ? (
                     <InsertSeam
                       label="Insert above"
-                      onInsert={(state) => void timeline.insertAt(row.start, state)}
+                      onInsert={(state, detail) =>
+                        void timeline.insertAt(row.start, state, detail)
+                      }
                     />
                   ) : null}
                   <div className="relative">
@@ -317,7 +319,9 @@ export function DayTimelinePage() {
                   {below ? (
                     <InsertSeam
                       label="Insert below"
-                      onInsert={(state) => void timeline.insertAt(belowAt, state)}
+                      onInsert={(state, detail) =>
+                        void timeline.insertAt(belowAt, state, detail)
+                      }
                     />
                   ) : null}
                 </div>
@@ -338,7 +342,9 @@ export function DayTimelinePage() {
                     missionName={missionName(block.missionId)}
                     dropTarget={ghost?.over === block.id}
                     dragging={dragging}
-                    onChangeState={(state) => void timeline.changeState(block.id, state)}
+                    onChangeState={(state, detail) =>
+                      void timeline.changeState(block.id, state, detail)
+                    }
                     onClearMission={() => void timeline.assignMission(block.id, null)}
                   />
                   {drag ? (
@@ -349,7 +355,9 @@ export function DayTimelinePage() {
                 </div>
                 {seams.has(block.id) ? (
                   <InsertSeam
-                    onInsert={(state) => void timeline.insertBlock(block.id, state)}
+                    onInsert={(state, detail) =>
+                      void timeline.insertBlock(block.id, state, detail)
+                    }
                   />
                 ) : null}
               </div>

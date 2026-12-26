@@ -260,7 +260,7 @@ export function WorkChartPanel() {
   const currentLine =
     status == null
       ? "…"
-      : `${formatCurrentStateHeading(status.state)} ${formatStatusDuration(status.currentMinutes * 60_000)}`;
+      : `${formatCurrentStateHeading(status.state, status.detail)} ${formatStatusDuration(status.currentMinutes * 60_000)}`;
 
   return (
     <section className="mt-8 border-t border-border">

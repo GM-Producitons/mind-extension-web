@@ -8,6 +8,7 @@ import {
 
 interface SwitchBody {
   state?: unknown;
+  detail?: unknown;
   timestamp?: unknown;
   eventId?: unknown;
 }
@@ -41,14 +42,22 @@ export async function handleActivitySwitch(request: Request) {
     );
   }
 
-  return activityText(
-    await switchActivity({
-      state: parsed.state,
-      at: atParsed.at,
-      eventId:
-        typeof parsed.eventId === "string" && parsed.eventId.length > 0
-          ? parsed.eventId
-          : undefined,
-    }),
-  );
+  try {
+    return activityText(
+      await switchActivity({
+        state: parsed.state,
+        detail: parsed.detail,
+        at: atParsed.at,
+        eventId:
+          typeof parsed.eventId === "string" && parsed.eventId.length > 0
+            ? parsed.eventId
+            : undefined,
+      }),
+    );
+  } catch (error) {
+    if (error instanceof Error && error.message === "invalid_event") {
+      return badRequestActivityResponse("invalid event");
+    }
+    throw error;
+  }
 }

@@ -18,6 +18,7 @@ function span(
     startedAt: at(startedAt),
     endedAt: endedAt ? at(endedAt) : null,
     state,
+    detail: state === "other" ? "Gym" : null,
   };
 }
 
@@ -105,6 +106,18 @@ describe("buildWorkChart", () => {
     expect(chart.week.bars[6].byStateMs.studying).toBe(HOUR);
     expect(chart.week.bars[6].totals.focusMs).toBe(2 * HOUR);
     expect(chart.week.bars[6].totals.trackedMs).toBe(2 * HOUR);
+  });
+
+  it("counts other as tracked time, not focus", () => {
+    const chart = buildWorkChart(
+      [span("2026-01-15T08:00:00.000Z", "2026-01-15T09:00:00.000Z", "other")],
+      now,
+    );
+
+    expect(chart.week.bars[6].byStateMs.other).toBe(HOUR);
+    expect(chart.week.bars[6].totals.trackedMs).toBe(HOUR);
+    expect(chart.week.bars[6].totals.focusMs).toBe(0);
+    expect(chart.week.bars[6].totals.sleepMs).toBe(0);
   });
 
   it("does not count sleep toward tracked totals", () => {

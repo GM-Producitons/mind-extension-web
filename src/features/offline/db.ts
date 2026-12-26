@@ -55,6 +55,7 @@ export interface CachedActivityDay {
     startedAt: number;
     endedAt: number | null;
     state: string;
+    detail?: string | null;
     open: boolean;
     missionId: string | null;
   }[];

@@ -18,7 +18,10 @@ import {
   type ActivityStatusJson,
 } from "../lib/activity-time";
 import { parseActivityTimestamp } from "../lib/activity-sync";
-import type { ActivityState } from "../lib/activity-states";
+import {
+  parseActivityDetail,
+  type ActivityState,
+} from "../lib/activity-states";
 import {
   createMission,
   listMissions,
@@ -61,8 +64,15 @@ export async function getActivityStatusJson(
 
 export interface SwitchActivityInput {
   state: ActivityState;
+  detail?: unknown;
   at?: Date;
   eventId?: string;
+}
+
+function requireDetail(state: ActivityState, raw: unknown): string | null {
+  const parsed = parseActivityDetail(state, raw);
+  if (!parsed.ok) throw new Error("invalid_event");
+  return parsed.detail;
 }
 
 /** A recorded event id is done only when its session was actually stored. */
@@ -70,6 +80,7 @@ async function isTapStored(
   eventId: string,
   state: ActivityState,
   at: Date,
+  detail: string | null,
 ): Promise<boolean> {
   const existing = await findClientEvent(eventId);
   if (!existing) return false;
@@ -77,7 +88,7 @@ async function isTapStored(
     const active = await findSessionActiveAt(at);
     return active == null || active.startedAt.getTime() >= at.getTime();
   }
-  const session = await findSessionStartingAt(at, state);
+  const session = await findSessionStartingAt(at, state, detail);
   return session != null;
 }
 
@@ -90,14 +101,16 @@ export async function switchActivity(
     typeof input === "string" ? { state: input } : input;
   const { state: requestedState, eventId } = params;
   const at = params.at ?? now;
+  const detail = requireDetail(requestedState, params.detail);
 
-  if (eventId && (await isTapStored(eventId, requestedState, at))) {
+  if (eventId && (await isTapStored(eventId, requestedState, at, detail))) {
     return formatStatusLine(await daySummary(now));
   }
 
   await commitActivityTap({
     at,
     state: requestedState,
+    detail,
     eventId,
   });
 
@@ -109,6 +122,7 @@ export async function switchActivity(
 export interface ActivitySyncEvent {
   eventId: string;
   state: ActivityState;
+  detail?: unknown;
   timestamp: string;
 }
 
@@ -137,6 +151,7 @@ export async function syncActivityEvents(
     if (!parsed.ok) {
       throw new Error(parsed.reason === "future" ? "future_timestamp" : "invalid_timestamp");
     }
+    requireDetail(event.state, event.detail);
     pending.push(event);
   }
 
@@ -147,7 +162,8 @@ export async function syncActivityEvents(
 
   for (const event of pending) {
     const at = new Date(event.timestamp);
-    if (await isTapStored(event.eventId, event.state, at)) {
+    const detail = requireDetail(event.state, event.detail);
+    if (await isTapStored(event.eventId, event.state, at, detail)) {
       syncedIds.push(event.eventId);
       continue;
     }
@@ -155,6 +171,7 @@ export async function syncActivityEvents(
     await commitActivityTap({
       at,
       state: event.state,
+      detail,
       eventId: event.eventId,
     });
     syncedIds.push(event.eventId);
@@ -179,6 +196,7 @@ const EDIT_ERROR: Record<DayEditError, string> = {
   too_short: "Block would be under 5 minutes",
   no_seam: "Can't insert there",
   bad_state: "Unknown state",
+  missing_detail: "Title is required",
 };
 
 async function runEdit(work: () => Promise<void>) {
@@ -286,17 +304,23 @@ export async function moveSessionBoundary(input: {
 export async function insertSessionBlock(input: {
   afterSessionId: string;
   state: string;
+  detail?: unknown;
 }) {
   return runEdit(() =>
     commitInsert({
       afterSessionId: input.afterSessionId,
       state: input.state,
+      detail: input.detail,
       now: new Date(),
     }),
   );
 }
 
-export async function insertFreeBlock(input: { at: string; state: string }) {
+export async function insertFreeBlock(input: {
+  at: string;
+  state: string;
+  detail?: unknown;
+}) {
   const at = new Date(input.at);
   if (Number.isNaN(at.getTime())) {
     return { success: false as const, error: "Invalid time" };
@@ -305,12 +329,17 @@ export async function insertFreeBlock(input: { at: string; state: string }) {
     commitInsertAt({
       at,
       state: input.state,
+      detail: input.detail,
       now: new Date(),
     }),
   );
 }
 
-export async function setSessionState(input: { sessionId: string; state: string }) {
+export async function setSessionState(input: {
+  sessionId: string;
+  state: string;
+  detail?: unknown;
+}) {
   return runEdit(() => commitSessionState(input));
 }
 

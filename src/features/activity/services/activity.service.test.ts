@@ -115,6 +115,7 @@ describe("activity tap sync", () => {
       startedAt: new Date("2026-12-03T08:16:00.000Z"),
       endedAt: null,
       state: "praying",
+      detail: null,
     });
 
     const result = await syncActivityEvents([free]);
@@ -165,6 +166,58 @@ describe("activity tap sync", () => {
       completionRate: 20,
     });
     expect(created.success).toBe(true);
+  });
+
+  it("rejects other with no title", async () => {
+    await expect(
+      syncActivityEvents([
+        {
+          eventId: "other-1",
+          state: "other",
+          timestamp: "2026-12-03T08:16:00.000Z",
+        },
+      ]),
+    ).rejects.toThrow("invalid_event");
+    expect(commitActivityTap).not.toHaveBeenCalled();
+  });
+
+  it("stores other with its title", async () => {
+    const result = await syncActivityEvents([
+      {
+        eventId: "gym-1",
+        state: "other",
+        detail: "Gym",
+        timestamp: "2026-12-03T08:16:00.000Z",
+      },
+    ]);
+
+    expect(commitActivityTap).toHaveBeenCalledWith({
+      at: new Date("2026-12-03T08:16:00.000Z"),
+      state: "other",
+      detail: "Gym",
+      eventId: "gym-1",
+    });
+    expect(result.syncedIds).toEqual(["gym-1"]);
+  });
+
+  it("does not ack Gym when the stored session is Reading", async () => {
+    vi.mocked(findClientEvent).mockResolvedValue({ eventId: "gym-1" });
+    vi.mocked(findSessionStartingAt).mockImplementation(
+      async (_at, state, detail) =>
+        state === "other" && detail === "Reading" ? { id: "session-1" } : null,
+    );
+
+    const result = await syncActivityEvents([
+      {
+        eventId: "gym-1",
+        state: "other",
+        detail: "Gym",
+        timestamp: "2026-12-03T08:16:00.000Z",
+      },
+    ]);
+
+    expect(commitActivityTap).toHaveBeenCalledOnce();
+    expect(result.syncedIds).toEqual(["gym-1"]);
   });
 
   it("rejects the toggle when the insert does not commit", async () => {

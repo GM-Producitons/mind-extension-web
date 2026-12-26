@@ -3,7 +3,11 @@ import { connectMongoose } from "@/lib/db";
 import { ActivityClientEventModel } from "@/features/shared/models/activity-client-event.model";
 import { ActivitySessionModel } from "@/features/shared/models/activity-session.model";
 import { applyTapToSessions, type TimelineSession } from "./activity-tap";
-import type { ActivityState, StoredActivityState } from "./activity-states";
+import {
+  sameStoredActivity,
+  type ActivityState,
+  type StoredActivityState,
+} from "./activity-states";
 import { type ActivitySessionSpan } from "./activity-time";
 import {
   DayEditRejected,
@@ -21,6 +25,7 @@ interface SessionDoc {
   startedAt: Date;
   endedAt?: Date | null;
   state?: StoredActivityState;
+  detail?: string | null;
   open?: boolean;
   missionId?: unknown;
 }
@@ -34,6 +39,7 @@ function asSpan(doc: SessionDoc): ActivitySessionSpan {
     startedAt: new Date(doc.startedAt),
     endedAt: doc.endedAt == null ? null : new Date(doc.endedAt),
     state: doc.state ?? "work",
+    detail: doc.state === "other" ? (doc.detail ?? null) : null,
   };
 }
 
@@ -43,6 +49,7 @@ function toTimelineSession(doc: SessionDoc): StoredTimelineSession {
     startedAt: new Date(doc.startedAt).getTime(),
     endedAt: doc.endedAt == null ? null : new Date(doc.endedAt).getTime(),
     state: doc.state ?? "work",
+    detail: doc.state === "other" ? (doc.detail ?? null) : null,
     open: doc.open === true,
   };
 }
@@ -140,11 +147,12 @@ export async function findSessionActiveAt(
 export async function findSessionStartingAt(
   at: Date,
   state: StoredActivityState,
+  detail: string | null = null,
 ): Promise<{ id: string } | null> {
   await ready();
-  const doc = await ActivitySessionModel.findOne({ startedAt: at, state })
-    .select({ _id: 1 })
-    .lean();
+  const query =
+    state === "other" ? { startedAt: at, state, detail } : { startedAt: at, state };
+  const doc = await ActivitySessionModel.findOne(query).select({ _id: 1 }).lean();
   if (!doc?._id) return null;
   return { id: String(doc._id) };
 }
@@ -162,11 +170,12 @@ export async function findClientEvent(
 async function insertClientEvent(
   eventId: string,
   state: ActivityState,
+  detail: string | null,
   timestamp: Date,
   db: ClientSession,
 ): Promise<void> {
   try {
-    await ActivityClientEventModel.create([{ eventId, state, timestamp }], {
+    await ActivityClientEventModel.create([{ eventId, state, detail, timestamp }], {
       session: db,
     });
   } catch (error) {
@@ -190,10 +199,19 @@ async function persistPlannedSessions(
   for (const session of after) {
     if (!session.id) continue;
     const previous = beforeById.get(session.id);
-    if (!previous || previous.endedAt === session.endedAt) continue;
+    if (!previous) continue;
+    const endedChanged = previous.endedAt !== session.endedAt;
+    const detailChanged = (previous.detail ?? null) !== (session.detail ?? null);
+    if (!endedChanged && !detailChanged) continue;
     await ActivitySessionModel.updateOne(
       { _id: session.id },
-      { $set: { endedAt: toDate(session.endedAt), open: false } },
+      {
+        $set: {
+          endedAt: toDate(session.endedAt),
+          detail: session.detail ?? null,
+          open: false,
+        },
+      },
       { session: db },
     );
   }
@@ -209,6 +227,7 @@ async function persistPlannedSessions(
             startedAt: new Date(session.startedAt),
             endedAt: toDate(session.endedAt),
             state: session.state,
+            detail: session.detail ?? null,
             open: false,
           },
         ],
@@ -249,9 +268,11 @@ async function persistPlannedSessions(
 export async function commitActivityTap(input: {
   at: Date;
   state: ActivityState;
+  detail?: string | null;
   eventId?: string;
 }): Promise<void> {
   await ready();
+  const detail = input.state === "other" ? (input.detail ?? null) : null;
   const db = await mongoose.startSession();
   try {
     await db.withTransaction(async () => {
@@ -260,20 +281,21 @@ export async function commitActivityTap(input: {
       const after = applyTapToSessions(before, {
         at: input.at.getTime(),
         state: input.state,
+        detail,
       });
       if (
         input.state !== "free" &&
         !after.some(
           (session) =>
             session.startedAt === input.at.getTime() &&
-            session.state === input.state,
+            sameStoredActivity(session, { state: input.state, detail }),
         )
       ) {
         throw new ActivitySessionInsertError();
       }
       await persistPlannedSessions(before, after, db);
       if (input.eventId) {
-        await insertClientEvent(input.eventId, input.state, input.at, db);
+        await insertClientEvent(input.eventId, input.state, detail, input.at, db);
       }
     });
   } finally {
@@ -288,6 +310,7 @@ function toEditable(doc: SessionDoc): EditableSession {
     startedAt: new Date(doc.startedAt).getTime(),
     endedAt,
     state: doc.state ?? "work",
+    detail: doc.state === "other" ? (doc.detail ?? null) : null,
     open: endedAt == null,
     missionId: doc.missionId ? String(doc.missionId) : null,
   };
@@ -312,6 +335,7 @@ async function writeDayEdit(plan: DayEditPlan, db: ClientSession): Promise<void>
           startedAt: new Date(update.startedAt),
           endedAt,
           state: update.state,
+          detail: update.detail ?? null,
           open: endedAt == null,
           missionId: update.missionId
             ? new mongoose.Types.ObjectId(update.missionId)
@@ -329,6 +353,7 @@ async function writeDayEdit(plan: DayEditPlan, db: ClientSession): Promise<void>
         startedAt: new Date(plan.insert.startedAt),
         endedAt: new Date(plan.insert.endedAt),
         state: plan.insert.state,
+        detail: plan.insert.detail ?? null,
         open: false,
         missionId: null,
       },
@@ -382,28 +407,33 @@ export async function commitBoundaryMove(input: {
 export async function commitInsert(input: {
   afterSessionId: string;
   state: string;
+  detail?: unknown;
   now: Date;
 }): Promise<void> {
   await commitEdit((sessions) =>
-    planInsert(sessions, input.afterSessionId, input.state, input.now),
+    planInsert(sessions, input.afterSessionId, input.state, input.now, input.detail),
   );
 }
 
 export async function commitInsertAt(input: {
   at: Date;
   state: string;
+  detail?: unknown;
   now: Date;
 }): Promise<void> {
   await commitEdit((sessions) =>
-    planInsertAt(sessions, input.at.getTime(), input.state, input.now),
+    planInsertAt(sessions, input.at.getTime(), input.state, input.now, input.detail),
   );
 }
 
 export async function commitSessionState(input: {
   sessionId: string;
   state: string;
+  detail?: unknown;
 }): Promise<void> {
-  await commitEdit((sessions) => planSetState(sessions, input.sessionId, input.state));
+  await commitEdit((sessions) =>
+    planSetState(sessions, input.sessionId, input.state, input.detail),
+  );
 }
 
 export async function commitSessionMission(input: {

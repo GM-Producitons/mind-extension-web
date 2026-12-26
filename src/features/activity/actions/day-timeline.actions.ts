@@ -25,17 +25,23 @@ export async function moveSessionBoundaryAction(input: {
 export async function insertSessionBlockAction(input: {
   afterSessionId: string;
   state: string;
+  detail?: string | null;
 }) {
   return insertSessionBlock(input);
 }
 
-export async function insertFreeBlockAction(input: { at: string; state: string }) {
+export async function insertFreeBlockAction(input: {
+  at: string;
+  state: string;
+  detail?: string | null;
+}) {
   return insertFreeBlock(input);
 }
 
 export async function setSessionStateAction(input: {
   sessionId: string;
   state: string;
+  detail?: string | null;
 }) {
   return setSessionState(input);
 }

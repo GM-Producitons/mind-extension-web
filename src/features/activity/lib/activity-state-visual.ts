@@ -6,6 +6,7 @@ import {
   Dumbbell,
   GraduationCap,
   Moon,
+  Shapes,
   Sparkles,
   Utensils,
   Users,
@@ -17,7 +18,11 @@ export function activityStateColor(state: StoredActivityState): string {
   return `var(--activity-${state})`;
 }
 
-export function activityBlockLabel(state: StoredActivityState): string {
+export function activityBlockLabel(
+  state: StoredActivityState,
+  detail?: string | null,
+): string {
+  if (state === "other" && detail) return detail;
   const label = STATUS_TOTAL_LABELS[state];
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
@@ -33,6 +38,7 @@ export const ACTIVITY_STATE_ICONS: Record<StoredActivityState, LucideIcon> = {
   college: GraduationCap,
   training: Dumbbell,
   sleep: Moon,
+  other: Shapes,
 };
 
 export interface ActivityBarSegment {
