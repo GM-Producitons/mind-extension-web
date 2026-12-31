@@ -139,11 +139,84 @@ export async function POST() {
     for (const task of tasksToNotify) {
       await sendNotificationForTask(task, user, db);
     }
+    await sendUserTaskDeadlineReminders(user, db);
   } finally {
     await sendBirthdayReminders(user);
   }
 
   return Response.json({ ok: true });
+}
+
+type UserTaskReminder = {
+  _id: ObjectId;
+  title: string;
+  deadline: Date;
+};
+
+async function sendUserTaskDeadlineReminders(
+  user: SchedulerUser,
+  db: Awaited<ReturnType<typeof getDB>>,
+) {
+  const now = new Date();
+  const due = (await db
+    .collection<UserTaskReminder>("user_tasks")
+    .find({
+      deadline: { $lte: now },
+      completed: false,
+      notificationSent: { $ne: true },
+      notificationSending: { $ne: true },
+    })
+    .toArray()) as UserTaskReminder[];
+
+  const allTokens = Array.from(
+    new Set([...(user.client_tokens ?? []), ...(user.phone_tokens ?? [])]),
+  );
+
+  for (const task of due) {
+    const claimed = await db.collection("user_tasks").findOneAndUpdate(
+      {
+        _id: task._id,
+        notificationSent: { $ne: true },
+        notificationSending: { $ne: true },
+      },
+      {
+        $set: {
+          notificationSending: true,
+          notificationSendingAt: new Date(),
+        },
+      },
+      { returnDocument: "after", includeResultMetadata: false },
+    );
+    if (!claimed) continue;
+
+    try {
+      if (allTokens.length) {
+        await firebaseMessaging.sendEachForMulticast({
+          tokens: allTokens,
+          notification: {
+            title: "Task due",
+            body: task.title,
+          },
+        });
+      }
+      await db.collection("user_tasks").updateOne(
+        { _id: task._id },
+        {
+          $set: { notificationSent: true, notificationSending: false },
+          $unset: { notificationSendingAt: "" },
+        },
+      );
+    } catch (error) {
+      await db.collection("user_tasks").updateOne(
+        { _id: task._id },
+        {
+          $set: { notificationSending: false },
+          $unset: { notificationSendingAt: "" },
+        },
+      );
+      console.error(`Failed to notify user task: ${task.title}`, error);
+    }
+  }
 }
 
 async function sendBirthdayReminders(user: SchedulerUser) {
