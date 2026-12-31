@@ -14,12 +14,14 @@ import {
   cairoDayStart,
   formatStatusLine,
   summarizeDay,
+  summarizeFajrWindow,
   toStatusJson,
   type ActivityStatusJson,
 } from "../lib/activity-time";
 import { parseActivityTimestamp } from "../lib/activity-sync";
 import {
   parseActivityDetail,
+  STORED_ACTIVITY_STATES,
   type ActivityState,
 } from "../lib/activity-states";
 import {
@@ -390,6 +392,56 @@ export async function createTimelineMission(input: {
     console.error("createTimelineMission", error);
     return { success: false as const, error: "Could not add mission" };
   }
+}
+
+export interface FajrDayStateMinutes {
+  state: string;
+  minutes: number;
+}
+
+export async function getFajrDayStateTotals(now = new Date()) {
+  const timeline = await getDayTimeline(undefined, now);
+  if (!timeline.success || !timeline.data) {
+    return { success: false as const, error: timeline.error ?? "Could not load day" };
+  }
+  const { fajrAt, nextFajrAt, isToday } = timeline.data;
+  if (!isToday) {
+    return { success: false as const, error: "Today is not open yet" };
+  }
+  const windowStart = new Date(fajrAt);
+  const windowEnd = new Date(nextFajrAt);
+  const [sessions, lastEndedAt] = await Promise.all([
+    findDaySessions(windowStart, windowEnd),
+    findLatestEndedAt(),
+  ]);
+  const spans = sessions.map((session) => ({
+    startedAt: new Date(session.startedAt),
+    endedAt: session.endedAt == null ? null : new Date(session.endedAt),
+    state: session.state,
+    detail: session.detail,
+  }));
+  const summary = summarizeFajrWindow(
+    spans,
+    lastEndedAt,
+    windowStart,
+    windowEnd,
+    now,
+  );
+  const rows: FajrDayStateMinutes[] = [];
+  for (const state of STORED_ACTIVITY_STATES) {
+    const minutes = Math.floor(summary.totalsMs[state] / 60_000);
+    if (minutes > 0) rows.push({ state, minutes });
+  }
+  rows.push({ state: "free", minutes: Math.floor(summary.freeMs / 60_000) });
+  return {
+    success: true as const,
+    data: {
+      day: timeline.data.day,
+      fajrAt,
+      nextFajrAt,
+      states: rows,
+    },
+  };
 }
 
 export async function getActivityDashboard(now = new Date()) {

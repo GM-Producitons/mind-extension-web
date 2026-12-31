@@ -104,6 +104,68 @@ export function overlapMs(
   return Math.max(0, to - from);
 }
 
+/** Totals and free time inside a fajr→next-fajr window (same rules as the activity day page). */
+export function summarizeFajrWindow(
+  sessions: ActivitySessionSpan[],
+  lastEndedAt: Date | null,
+  windowStart: Date,
+  windowEnd: Date,
+  now: Date,
+): DaySummary {
+  const effectiveEnd = new Date(
+    Math.min(windowEnd.getTime(), now.getTime()),
+  );
+  const totalsMs = emptyStateTotalsMs();
+  let open: ActivitySessionSpan | null = null;
+
+  for (const session of sessions) {
+    const end = session.endedAt ?? now;
+    const sliceMs = overlapMs(
+      session.startedAt,
+      end,
+      windowStart,
+      effectiveEnd,
+    );
+    totalsMs[session.state] += sliceMs;
+    if (session.endedAt === null) {
+      if (!open || session.startedAt.getTime() > open.startedAt.getTime()) {
+        open = session;
+      }
+    }
+  }
+
+  const elapsed = Math.max(
+    0,
+    effectiveEnd.getTime() - windowStart.getTime(),
+  );
+  const sessionMs = STORED_ACTIVITY_STATES.reduce(
+    (sum, state) => sum + totalsMs[state],
+    0,
+  );
+  const freeMs = Math.max(0, elapsed - sessionMs);
+
+  if (open && open.startedAt.getTime() < effectiveEnd.getTime()) {
+    return {
+      currentState: open.state,
+      currentDetail: open.state === "other" ? open.detail : null,
+      currentStateMs: Math.max(0, now.getTime() - open.startedAt.getTime()),
+      since: open.startedAt,
+      totalsMs,
+      freeMs,
+    };
+  }
+
+  const freeSince = lastEndedAt ?? windowStart;
+  return {
+    currentState: "free",
+    currentDetail: null,
+    currentStateMs: Math.max(0, now.getTime() - freeSince.getTime()),
+    since: freeSince,
+    totalsMs,
+    freeMs,
+  };
+}
+
 export function summarizeDay(
   sessions: ActivitySessionSpan[],
   lastEndedAt: Date | null,
