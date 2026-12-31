@@ -3,6 +3,11 @@
 import { uploadPresigned } from "@vercel/blob/client";
 import { createPostAction } from "@/features/myinsta/actions/myinsta.actions";
 import type { PostImage } from "@/features/myinsta/types";
+import {
+  createUserTaskAction,
+  deleteUserTaskAction,
+  updateUserTaskAction,
+} from "@/features/missions-and-tasks/actions/user-tasks.actions";
 import { offlineDb, type OutboxItem } from "./db";
 import { readValidSession } from "./session";
 import { useOfflineSync } from "./sync-store";
@@ -81,8 +86,115 @@ async function syncMyInstaCreate(item: OutboxItem) {
   await offlineDb.outbox.delete(item.id);
 }
 
+async function syncUserTaskPush(item: OutboxItem) {
+  const row = await offlineDb.userTasks.get(item.entityId);
+  if (!row) {
+    await offlineDb.outbox.delete(item.id);
+    return;
+  }
+  if (row.deleted) {
+    const remoteId = row.remoteId;
+    if (remoteId) {
+      const result = await deleteUserTaskAction(remoteId);
+      if (!result.success) {
+        throw new Error(result.error ?? "Could not delete");
+      }
+    }
+    await offlineDb.userTasks.delete(row.clientId);
+    await offlineDb.outbox.delete(item.id);
+    return;
+  }
+
+  if (!row.remoteId) {
+    const created = await createUserTaskAction({
+      clientId: row.clientId,
+      title: row.title,
+      type: row.type,
+      deadline: row.deadline,
+    });
+    if (!created.success) {
+      throw new Error(created.error ?? "Could not create task");
+    }
+    if (!created.data) {
+      throw new Error("Could not create task");
+    }
+    const task = created.data;
+    if (
+      task.title !== row.title ||
+      task.type !== row.type ||
+      task.deadline !== row.deadline ||
+      task.completed !== row.completed ||
+      JSON.stringify(task.subtasks) !== JSON.stringify(row.subtasks)
+    ) {
+      const updated = await updateUserTaskAction(task.id, {
+        title: row.title,
+        type: row.type,
+        deadline: row.deadline,
+        completed: row.completed,
+        subtasks: row.subtasks,
+      });
+      if (!updated.success) {
+        throw new Error(updated.error ?? "Could not update");
+      }
+      if (!updated.data) {
+        throw new Error("Could not update");
+      }
+      await offlineDb.userTasks.put({
+        ...row,
+        remoteId: updated.data.id,
+        pending: false,
+        deleted: false,
+        title: updated.data.title,
+        type: updated.data.type,
+        deadline: updated.data.deadline,
+        completed: updated.data.completed,
+        subtasks: updated.data.subtasks,
+        createdAt: updated.data.createdAt,
+      });
+    } else {
+      await offlineDb.userTasks.put({
+        ...row,
+        remoteId: task.id,
+        pending: false,
+        deleted: false,
+        createdAt: task.createdAt,
+      });
+    }
+    await offlineDb.outbox.delete(item.id);
+    return;
+  }
+
+  const updated = await updateUserTaskAction(row.remoteId, {
+    title: row.title,
+    type: row.type,
+    deadline: row.deadline,
+    completed: row.completed,
+    subtasks: row.subtasks,
+  });
+  if (!updated.success) {
+    throw new Error(updated.error ?? "Could not update task");
+  }
+  if (!updated.data) {
+    throw new Error("Could not update task");
+  }
+  await offlineDb.userTasks.put({
+    ...row,
+    pending: false,
+    deleted: false,
+    title: updated.data.title,
+    type: updated.data.type,
+    deadline: updated.data.deadline,
+    completed: updated.data.completed,
+    subtasks: updated.data.subtasks,
+    createdAt: updated.data.createdAt,
+    remoteId: updated.data.id,
+  });
+  await offlineDb.outbox.delete(item.id);
+}
+
 const handlers: Record<string, (item: OutboxItem) => Promise<void>> = {
   "myinsta.create": syncMyInstaCreate,
+  "usertasks.push": syncUserTaskPush,
 };
 
 async function refreshPendingCount(userId: string | null) {

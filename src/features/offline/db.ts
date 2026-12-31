@@ -46,6 +46,27 @@ export interface CachedFajr {
   at: number;
 }
 
+export interface OfflineUserTaskSubtask {
+  id: string;
+  title: string;
+  completed: boolean;
+  order: number;
+}
+
+export interface OfflineUserTask {
+  clientId: string;
+  remoteId?: string;
+  userId: string;
+  title: string;
+  type: "want" | "need" | "must";
+  deadline: string | null;
+  completed: boolean;
+  subtasks: OfflineUserTaskSubtask[];
+  createdAt: string;
+  pending: boolean;
+  deleted: boolean;
+}
+
 export interface CachedActivityDay {
   day: string;
   fajrAt: number;
@@ -76,6 +97,7 @@ class OfflineDatabase extends Dexie {
   outbox!: Table<OutboxItem, string>;
   fajr!: Table<CachedFajr, string>;
   activityDays!: Table<CachedActivityDay, string>;
+  userTasks!: Table<OfflineUserTask, string>;
 
   constructor() {
     super("mind-extension");
@@ -92,6 +114,15 @@ class OfflineDatabase extends Dexie {
       outbox: "id, userId, kind, entityId",
       fajr: "day",
       activityDays: "day",
+    });
+    this.version(3).stores({
+      session: "id",
+      posts: "clientId, userId, remoteId, pending",
+      images: "id, postClientId, pathname",
+      outbox: "id, userId, kind, entityId",
+      fajr: "day",
+      activityDays: "day",
+      userTasks: "clientId, userId, remoteId, pending",
     });
   }
 }

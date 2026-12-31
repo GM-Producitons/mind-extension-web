@@ -57,8 +57,9 @@ When adding:
 ## Mobile (`max-width: 767px`)
 
 - Layout chrome (sidebar, header, bottom nav, split panes) uses Tailwind `max-md:` / `md:` so the mobile layout is in CSS. The root layout boot script sets `data-viewport-mobile` before hydration. `useIsMobile` (`src/hooks/use-mobile.ts`) reads that attribute with `useSyncExternalStore`. Do not default the viewport in `useEffect`.
-- Authenticated shells use a bottom nav: Home (house icon), Create (+), Menu. Home always goes to `/dashboard`. On `/dashboard` the Home control is a filled button. The user row opens a profile `Drawer`. Profile editing on mobile uses that drawer. Desktop keeps the floating settings control.
-- Menu opens a bottom drawer with no visible title. The drawer is an icon grid, three per row, in this order: MyInsta, Pace, People, Activity. The second row is Activity, then an ellipsis that reveals the remaining apps, including Flashcards, in that same grid. Login does not show the bottom nav.
+- Authenticated shells use a bottom nav: a floating pill with Home (house), Missions & Tasks (`/missionsandtasks`), and Menu; plus a separate circular **+** beside the pill (same quick-create sheet as before). Home always goes to `/dashboard`. Active tab uses a muted pill highlight inside the group. Login does not show the bottom nav.
+- Menu opens a bottom drawer with no visible title. The drawer is an icon grid, three per row, in this order: MyInsta, Pace, People, Activity. The second row is Activity, then an ellipsis that reveals the remaining apps, including Flashcards, in that same grid.
+- `/missionsandtasks` is offline-capable (tasks in IndexedDB, `usertasks.push` outbox). Add it on `public/offline.html` when offline shell changes.
 - Prefer `Drawer` (`src/components/ui/drawer.tsx`, `direction="bottom"`) over `Dialog` for profile, comments, attachments, and row detail. Primary actions sit in `DrawerFooter`. Detail editors are a `Dialog` on desktop and a bottom `Drawer` on mobile.
 - List pages keep the bottom nav, use a sticky search header with `+` at the right end, and scroll the page. Do not add a nested scroll container around a list unless the pane is a fixed split (a sidebar beside an editor). Tap a card or row to open a detail drawer.
 - Form routes hide the header and the bottom nav. Back is a `<` chevron only. A floating secondary action sits bottom-left and save sits bottom-right. Drag-and-drop mounts client-only.
@@ -81,7 +82,7 @@ When adding:
 - Posts are filtered by `userId` from the auth cookie. Delete a post also deletes its Blob pathnames.
 - Offline is local-first for viewing and creating posts. Opening MyInsta while online copies posts and image bytes into IndexedDB. New posts save locally and go on the outbox (`kind: myinsta.create`) until `sync()`. Mongo creates use `clientId` so a retry does not duplicate. Likes and deletes stay online-only. A later feature adds an outbox handler; it does not add another database.
 - When a navigation cannot load offline, the service worker serves `public/offline.html`. That page lists only offline-capable features. Add a link there when another feature works offline. Home (`/` and `/dashboard`) uses that page while offline.
-- The mobile + → Post action stores `me-quick-create` until the create dialog closes, so the dialog still opens after the route change.
+- The mobile + → create action stores `me-quick-create` until the target feature’s create UI closes (`post`, `card`, `pace`, `task`), so the dialog still opens after the route change.
 
 ## People
 
