@@ -99,6 +99,9 @@
   --activity-training: #ea580c;
   --activity-sleep: #475569;
   --activity-other: #8d7f9a;
+  --task-want: #3b82f6;
+  --task-need: #f59e0b;
+  --task-must: #ef4444;
   --sidebar: #f5f5f5;
   --sidebar-foreground: #1a1a1a;
   --sidebar-primary: #7c63d8;
@@ -148,6 +151,9 @@
   --activity-training: #fb923c;
   --activity-sleep: #94a3b8;
   --activity-other: #b5a8c0;
+  --task-want: #60a5fa;
+  --task-need: #fbbf24;
+  --task-must: #f87171;
   --sidebar: #1a1f2b;
   --sidebar-foreground: #f5f5f5;
   --sidebar-primary: #8b5cf6;
