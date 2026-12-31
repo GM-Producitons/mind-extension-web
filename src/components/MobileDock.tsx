@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Ellipsis, House, Menu, Plus } from "lucide-react";
+import { Ellipsis, House, ListTodo, Menu, Plus } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,7 +14,6 @@ import {
 import {
   Drawer,
   DrawerContent,
-  DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
 import { CreatePersonDrawer } from "@/features/people/components/CreatePersonDrawer";
@@ -36,6 +35,13 @@ function isHomePath(pathname: string) {
     pathname === "/" ||
     pathname === "/dashboard" ||
     pathname.startsWith("/dashboard/")
+  );
+}
+
+function isMissionsTasksPath(pathname: string) {
+  return (
+    pathname === "/missionsandtasks" ||
+    pathname.startsWith("/missionsandtasks/")
   );
 }
 
@@ -83,6 +89,47 @@ function MenuTile({
   );
 }
 
+function DockTab({
+  active,
+  label,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  label: string;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          aria-current={active ? "page" : undefined}
+          onClick={onClick}
+          className={cn(
+            "relative flex h-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-full text-[10px]",
+            active ? "text-foreground" : "text-muted-foreground",
+          )}
+        >
+          {active ? (
+            <motion.span
+              layoutId="dock-pill"
+              className="absolute inset-0 rounded-full bg-muted"
+              transition={{ type: "spring", stiffness: 420, damping: 34 }}
+            />
+          ) : null}
+          <span className="relative flex size-5 items-center justify-center">
+            {children}
+          </span>
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="top">{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 export function MobileDock({ apps, onApp }: MobileDockProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -93,6 +140,7 @@ export function MobileDock({ apps, onApp }: MobileDockProps) {
   const [personOpen, setPersonOpen] = useState(false);
   const [entryOpen, setEntryOpen] = useState(false);
   const onHome = isHomePath(pathname);
+  const onTasks = isMissionsTasksPath(pathname);
   const { pinned, rest } = splitMenu(apps);
 
   useEffect(() => {
@@ -100,7 +148,10 @@ export function MobileDock({ apps, onApp }: MobileDockProps) {
     return () => document.body.classList.remove("pb-24");
   }, []);
 
-  const openCreate = (kind: "post" | "card" | "pace", href: string) => {
+  const openCreate = (
+    kind: "post" | "card" | "pace" | "task",
+    href: string,
+  ) => {
     setQuickOpen(false);
     queueQuickCreate(kind);
     router.push(href);
@@ -119,70 +170,51 @@ export function MobileDock({ apps, onApp }: MobileDockProps) {
   return (
     <TooltipProvider>
       <div className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center px-4">
-        <div className="pointer-events-auto grid h-14 w-full max-w-sm grid-cols-3 items-center rounded-full border border-border/70 bg-background/55 shadow-lg backdrop-blur-2xl">
-          <div className="flex h-full items-center justify-center">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant={onHome ? "default" : "ghost"}
-                  size="icon"
-                  className={cn(
-                    "rounded-full",
-                    onHome
-                      ? "size-10"
-                      : "size-10 bg-transparent hover:bg-transparent",
-                  )}
-                  aria-label="Home"
-                  aria-current={onHome ? "page" : undefined}
-                  onClick={() => router.push("/dashboard")}
-                >
-                  <House className="size-5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="top">Home</TooltipContent>
-            </Tooltip>
-          </div>
-          <div className="flex items-center justify-center">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  size="icon"
-                  className="relative size-12 rounded-full ring-4 ring-background"
-                  style={{
-                    boxShadow:
-                      "0 8px 22px color-mix(in oklch, var(--primary) 45%, transparent)",
-                  }}
-                  aria-label="Create"
-                  onClick={() => setQuickOpen(true)}
-                >
-                  {reduceMotion ? null : (
-                    <motion.span
-                      aria-hidden
-                      className="pointer-events-none absolute inset-0 rounded-full bg-primary"
-                      animate={{ scale: [1, 1.28, 1], opacity: [0.4, 0, 0.4] }}
-                      transition={{ duration: 2.6, repeat: Infinity, ease: "easeOut" }}
-                    />
-                  )}
-                  <Plus className="relative size-6" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="top">Create</TooltipContent>
-            </Tooltip>
+        <div className="pointer-events-auto flex w-full max-w-md items-center gap-2">
+          <div className="grid h-14 flex-1 grid-cols-3 items-center rounded-full border border-border/70 bg-background/80 px-1 shadow-lg backdrop-blur-2xl">
+            <DockTab
+              active={onHome}
+              label="Home"
+              onClick={() => router.push("/dashboard")}
+            >
+              <House className="size-5" />
+            </DockTab>
+            <DockTab
+              active={onTasks}
+              label="Missions & Tasks"
+              onClick={() => router.push("/missionsandtasks")}
+            >
+              <ListTodo className="size-5" />
+            </DockTab>
+            <DockTab
+              active={false}
+              label="Menu"
+              onClick={() => setMenuOpen(true)}
+            >
+              <Menu className="size-5" />
+            </DockTab>
           </div>
           <Tooltip>
             <TooltipTrigger asChild>
-              <button
+              <Button
                 type="button"
-                className="flex h-full w-full items-center justify-center text-foreground"
-                aria-label="Menu"
-                onClick={() => setMenuOpen(true)}
+                size="icon"
+                className="relative size-14 shrink-0 rounded-full shadow-lg"
+                aria-label="Create"
+                onClick={() => setQuickOpen(true)}
               >
-                <Menu className="size-5" />
-              </button>
+                {reduceMotion ? null : (
+                  <motion.span
+                    aria-hidden
+                    className="pointer-events-none absolute inset-0 rounded-full bg-primary"
+                    animate={{ scale: [1, 1.2, 1], opacity: [0.35, 0, 0.35] }}
+                    transition={{ duration: 2.6, repeat: Infinity, ease: "easeOut" }}
+                  />
+                )}
+                <Plus className="relative size-6" />
+              </Button>
             </TooltipTrigger>
-            <TooltipContent side="top">Menu</TooltipContent>
+            <TooltipContent side="top">Create</TooltipContent>
           </Tooltip>
         </div>
       </div>
@@ -239,10 +271,15 @@ export function MobileDock({ apps, onApp }: MobileDockProps) {
 
       <Drawer open={quickOpen} onOpenChange={setQuickOpen} direction="bottom">
         <DrawerContent>
-          <DrawerHeader>
-            <DrawerTitle>New</DrawerTitle>
-          </DrawerHeader>
-          <nav className="grid gap-1 px-4 pb-6">
+          <nav className="grid gap-1 px-4 pb-6 pt-4">
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-11 justify-start"
+              onClick={() => openCreate("task", "/missionsandtasks")}
+            >
+              Task
+            </Button>
             <Button
               type="button"
               variant="ghost"
