@@ -1,6 +1,7 @@
 "use client";
 
-import { motion, AnimatePresence } from "motion/react";
+import { useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import {
@@ -8,7 +9,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { ChevronDown, MoreVertical } from "lucide-react";
+import { ChevronUp, MoreVertical } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { UserTask } from "../types";
 import {
@@ -16,6 +17,9 @@ import {
   TASK_TYPE_LABEL,
   TASK_TYPE_STYLE,
 } from "../lib/task-labels";
+
+const TASK_CHECKBOX =
+  "size-5 rounded-[5px] border-border bg-background dark:bg-background";
 
 interface TaskCardProps {
   task: UserTask;
@@ -38,22 +42,29 @@ export function TaskCard({
   onEdit,
   onDelete,
 }: TaskCardProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
   const hasSubtasks = task.subtasks.length > 0;
   const sortedSubtasks = [...task.subtasks].sort((a, b) => a.order - b.order);
+
+  const run = (action: () => void) => {
+    setMenuOpen(false);
+    action();
+  };
 
   return (
     <motion.article
       layout
-      initial={{ opacity: 0, y: 8 }}
+      initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
+      transition={{ type: "spring", stiffness: 380, damping: 32 }}
       className={cn(
-        "relative rounded-xl border border-border bg-card px-3 pt-8",
-        hasSubtasks && !expanded ? "pb-5" : "pb-3",
+        "relative mt-3 rounded-2xl border border-border bg-card px-3 pt-4",
+        hasSubtasks && !expanded ? "mb-3 pb-4" : "pb-3",
       )}
     >
       <span
         className={cn(
-          "absolute left-3 top-2 rounded-md px-2 py-0.5 text-[10px] font-medium",
+          "absolute -top-2.5 left-3 rounded-md px-2 py-0.5 text-[10px] font-medium",
           TASK_TYPE_STYLE[task.type],
         )}
       >
@@ -61,32 +72,21 @@ export function TaskCard({
       </span>
 
       <div className="flex items-start gap-2">
-        <Checkbox
-          checked={task.completed}
-          onCheckedChange={(v) => onToggleCompleted(v === true)}
-          className="mt-0.5"
-          aria-label={`Mark ${task.title} done`}
-        />
-        <div className="min-w-0 flex-1">
-          <p
-            className={cn(
-              "text-sm font-medium leading-snug",
-              task.completed && "text-muted-foreground line-through",
-            )}
-          >
-            ..{task.title}
-          </p>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
-            {formatTaskDeadline(task.deadline)}
-          </p>
-        </div>
-        <Popover>
+        <p
+          className={cn(
+            "min-w-0 flex-1 pr-1 text-sm font-medium leading-snug",
+            task.completed && "text-muted-foreground line-through",
+          )}
+        >
+          ..{task.title}
+        </p>
+        <Popover open={menuOpen} onOpenChange={setMenuOpen}>
           <PopoverTrigger asChild>
             <Button
               type="button"
               variant="ghost"
               size="icon"
-              className="size-8 shrink-0"
+              className="size-7 shrink-0"
               aria-label="Task actions"
             >
               <MoreVertical className="size-4" />
@@ -97,7 +97,7 @@ export function TaskCard({
               type="button"
               variant="ghost"
               className="h-8 w-full justify-start text-sm"
-              onClick={onBreakDown}
+              onClick={() => run(onBreakDown)}
             >
               Break it down
             </Button>
@@ -105,7 +105,7 @@ export function TaskCard({
               type="button"
               variant="ghost"
               className="h-8 w-full justify-start text-sm"
-              onClick={onEdit}
+              onClick={() => run(onEdit)}
             >
               Edit
             </Button>
@@ -113,7 +113,7 @@ export function TaskCard({
               type="button"
               variant="ghost"
               className="h-8 w-full justify-start text-sm text-destructive"
-              onClick={onDelete}
+              onClick={() => run(onDelete)}
             >
               Delete
             </Button>
@@ -121,12 +121,24 @@ export function TaskCard({
         </Popover>
       </div>
 
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <p className="text-[11px] text-muted-foreground">
+          {formatTaskDeadline(task.deadline)}
+        </p>
+        <Checkbox
+          checked={task.completed}
+          onCheckedChange={(v) => onToggleCompleted(v === true)}
+          className={TASK_CHECKBOX}
+          aria-label={`Mark ${task.title} done`}
+        />
+      </div>
+
       {hasSubtasks ? (
         <div className="relative mt-3">
           {!expanded ? (
             <button
               type="button"
-              className="absolute -bottom-3 left-1/2 z-10 flex size-7 -translate-x-1/2 items-center justify-center rounded-full border border-border bg-background text-[11px] font-medium tabular-nums"
+              className="absolute -bottom-[1.85rem] left-1/2 z-10 flex size-7 -translate-x-1/2 items-center justify-center rounded-full border border-border bg-background text-[11px] font-medium tabular-nums"
               onClick={onToggleExpanded}
               aria-expanded={false}
               aria-label={`Show ${task.subtasks.length} mini-tasks`}
@@ -135,31 +147,30 @@ export function TaskCard({
             </button>
           ) : (
             <>
-              <motion.button
-                type="button"
-                layout
-                className="absolute -top-3 left-1/2 z-10 flex size-7 -translate-x-1/2 items-center justify-center rounded-full border border-border bg-background text-[11px] font-medium tabular-nums"
-                onClick={onToggleExpanded}
-                aria-expanded
-              >
-                {task.subtasks.length}
-              </motion.button>
-              <div className="flex items-center pt-1">
+              <div className="relative flex items-center">
                 <motion.div
-                  layout
                   className="h-px flex-1 bg-border"
                   initial={{ scaleX: 0 }}
                   animate={{ scaleX: 1 }}
                 />
+                <button
+                  type="button"
+                  className="absolute left-1/2 z-10 flex size-7 -translate-x-1/2 items-center justify-center rounded-full border border-border bg-background text-[11px] font-medium tabular-nums"
+                  onClick={onToggleExpanded}
+                  aria-expanded
+                  aria-label={`Hide ${task.subtasks.length} mini-tasks`}
+                >
+                  {task.subtasks.length}
+                </button>
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-7"
+                  className="ml-1 size-7"
                   onClick={onToggleExpanded}
                   aria-label="Collapse mini-tasks"
                 >
-                  <ChevronDown className="size-4 rotate-180" />
+                  <ChevronUp className="size-4" />
                 </Button>
               </div>
               <AnimatePresence initial={false}>
@@ -169,30 +180,33 @@ export function TaskCard({
                   animate={{ height: "auto", opacity: 1 }}
                   exit={{ height: 0, opacity: 0 }}
                   transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                  className="mt-2 space-y-2 overflow-hidden"
+                  className="mt-3 space-y-2 overflow-hidden"
                 >
-                  {sortedSubtasks.map((sub) => (
-                    <li
+                  {sortedSubtasks.map((sub, index) => (
+                    <motion.li
                       key={sub.id}
-                      className="flex items-center gap-2 rounded-lg border border-border/70 px-2 py-2"
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: index * 0.04 }}
+                      className="flex items-center gap-2 rounded-xl border border-border px-3 py-2"
                     >
+                      <span
+                        className={cn(
+                          "min-w-0 flex-1 text-sm",
+                          sub.completed && "text-muted-foreground line-through",
+                        )}
+                      >
+                        {sub.title}
+                      </span>
                       <Checkbox
                         checked={sub.completed}
                         onCheckedChange={(v) =>
                           onToggleSubtask(sub.id, v === true)
                         }
+                        className={TASK_CHECKBOX}
                         aria-label={`Mark ${sub.title} done`}
                       />
-                      <span
-                        className={cn(
-                          "min-w-0 flex-1 text-sm",
-                          sub.completed &&
-                            "text-muted-foreground line-through",
-                        )}
-                      >
-                        {sub.title}
-                      </span>
-                    </li>
+                    </motion.li>
                   ))}
                 </motion.ul>
               </AnimatePresence>

@@ -93,7 +93,8 @@ async function syncUserTaskPush(item: OutboxItem) {
     return;
   }
   if (row.deleted) {
-    const remoteId = row.remoteId;
+    const remoteId =
+      row.remoteId && /^[a-f0-9]{24}$/i.test(row.remoteId) ? row.remoteId : undefined;
     if (remoteId) {
       const result = await deleteUserTaskAction(remoteId);
       if (!result.success) {
@@ -105,7 +106,10 @@ async function syncUserTaskPush(item: OutboxItem) {
     return;
   }
 
-  if (!row.remoteId) {
+  const remoteId =
+    row.remoteId && /^[a-f0-9]{24}$/i.test(row.remoteId) ? row.remoteId : undefined;
+
+  if (!remoteId) {
     const created = await createUserTaskAction({
       clientId: row.clientId,
       title: row.title,
@@ -164,7 +168,7 @@ async function syncUserTaskPush(item: OutboxItem) {
     return;
   }
 
-  const updated = await updateUserTaskAction(row.remoteId, {
+  const updated = await updateUserTaskAction(remoteId, {
     title: row.title,
     type: row.type,
     deadline: row.deadline,

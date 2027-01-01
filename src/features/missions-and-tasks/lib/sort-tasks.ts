@@ -6,6 +6,9 @@ const IMPORTANCE: Record<UserTaskType, number> = {
   want: 2,
 };
 
+export type TaskTypeFilter = "all" | UserTaskType;
+export type TaskStatusFilter = "all" | "open" | "done";
+
 export function sortUserTasks(tasks: UserTask[], mode: TaskSortMode): UserTask[] {
   const list = [...tasks];
   if (mode === "created") {
@@ -40,10 +43,18 @@ export function sortUserTasks(tasks: UserTask[], mode: TaskSortMode): UserTask[]
 export function filterUserTasks(
   tasks: UserTask[],
   query: string,
+  typeFilter: TaskTypeFilter = "all",
+  statusFilter: TaskStatusFilter = "all",
 ): UserTask[] {
   const q = query.trim().toLowerCase();
-  if (!q) return tasks;
-  return tasks.filter((task) => task.title.toLowerCase().includes(q));
+  return tasks.filter((task) => {
+    if (typeFilter !== "all" && task.type !== typeFilter) return false;
+    if (statusFilter === "open" && task.completed) return false;
+    if (statusFilter === "done" && !task.completed) return false;
+    if (!q) return true;
+    if (task.title.toLowerCase().includes(q)) return true;
+    return task.subtasks.some((sub) => sub.title.toLowerCase().includes(q));
+  });
 }
 
 export function taskStats(tasks: UserTask[]) {

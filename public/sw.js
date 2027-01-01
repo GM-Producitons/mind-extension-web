@@ -1,4 +1,4 @@
-const CACHE = "me-shell-v2";
+const CACHE = "me-shell-v3";
 const OFFLINE_URL = "/offline.html";
 const HOME_PATHS = new Set(["/", "/dashboard", "/offline", "/offline.html"]);
 

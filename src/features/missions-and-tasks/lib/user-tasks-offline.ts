@@ -1,12 +1,17 @@
 "use client";
 
 import { offlineDb, type OfflineUserTask } from "@/features/offline/db";
+import { isMongoId } from "./task-labels";
 import type { UserTask } from "../types";
 
-export function toOfflineTask(userId: string, task: UserTask, pending: boolean): OfflineUserTask {
+export function toOfflineTask(
+  userId: string,
+  task: UserTask,
+  pending: boolean,
+): OfflineUserTask {
   return {
     clientId: task.clientId,
-    remoteId: task.id,
+    remoteId: isMongoId(task.id) ? task.id : undefined,
     userId,
     title: task.title,
     type: task.type,
@@ -43,12 +48,25 @@ export async function readLocalUserTasks(userId: string): Promise<UserTask[]> {
     );
 }
 
-export async function replaceLocalUserTasks(userId: string, tasks: UserTask[]) {
+export async function mergeRemoteUserTasks(userId: string, remote: UserTask[]) {
   await offlineDb.transaction("rw", offlineDb.userTasks, async () => {
-    await offlineDb.userTasks.where("userId").equals(userId).delete();
-    await offlineDb.userTasks.bulkPut(
-      tasks.map((task) => toOfflineTask(userId, task, false)),
+    const local = await offlineDb.userTasks.where("userId").equals(userId).toArray();
+    const pendingByClient = new Map(
+      local.filter((row) => row.pending || row.deleted).map((row) => [row.clientId, row]),
     );
+    const remoteIds = new Set(remote.map((task) => task.clientId));
+
+    for (const task of remote) {
+      if (pendingByClient.has(task.clientId)) continue;
+      await offlineDb.userTasks.put(toOfflineTask(userId, task, false));
+    }
+
+    for (const row of local) {
+      if (row.pending || row.deleted) continue;
+      if (!remoteIds.has(row.clientId)) {
+        await offlineDb.userTasks.delete(row.clientId);
+      }
+    }
   });
 }
 
@@ -57,13 +75,18 @@ export async function upsertLocalUserTask(
   task: UserTask,
   pending: boolean,
 ) {
-  await offlineDb.userTasks.put(toOfflineTask(userId, task, pending));
+  const existing = await offlineDb.userTasks.get(task.clientId);
+  const next = toOfflineTask(userId, task, pending);
+  if (existing?.remoteId && !next.remoteId) {
+    next.remoteId = existing.remoteId;
+  }
+  await offlineDb.userTasks.put(next);
 }
 
 export async function markLocalUserTaskDeleted(userId: string, clientId: string) {
   const row = await offlineDb.userTasks.get(clientId);
   if (!row) return;
-  await offlineDb.userTasks.put({ ...row, deleted: true, pending: true });
+  await offlineDb.userTasks.put({ ...row, userId, deleted: true, pending: true });
 }
 
 export async function queueUserTaskOutbox(
@@ -71,8 +94,9 @@ export async function queueUserTaskOutbox(
   kind: string,
   clientId: string,
 ) {
+  const id = `${kind}:${clientId}`;
   await offlineDb.outbox.put({
-    id: `${kind}:${clientId}:${Date.now()}`,
+    id,
     userId,
     kind,
     entityId: clientId,

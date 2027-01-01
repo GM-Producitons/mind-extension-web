@@ -7,9 +7,9 @@ export const TASK_TYPE_LABEL: Record<UserTaskType, string> = {
 };
 
 export const TASK_TYPE_STYLE: Record<UserTaskType, string> = {
-  want: "bg-[color-mix(in_oklch,var(--task-want)_18%,transparent)] text-[var(--task-want)]",
-  need: "bg-[color-mix(in_oklch,var(--task-need)_18%,transparent)] text-[var(--task-need)]",
-  must: "bg-[color-mix(in_oklch,var(--task-must)_18%,transparent)] text-[var(--task-must)]",
+  want: "bg-task-want/15 text-task-want",
+  need: "bg-task-need/15 text-task-need",
+  must: "bg-task-must/15 text-task-must",
 };
 
 export function formatTaskDeadline(iso: string | null) {
@@ -22,4 +22,8 @@ export function formatTaskDeadline(iso: string | null) {
     hour: "numeric",
     minute: "2-digit",
   });
+}
+
+export function isMongoId(value: string | undefined | null) {
+  return !!value && /^[a-f0-9]{24}$/i.test(value);
 }

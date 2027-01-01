@@ -429,8 +429,10 @@ export async function getFajrDayStateTotals(now = new Date()) {
   );
   const rows: FajrDayStateMinutes[] = [];
   for (const state of STORED_ACTIVITY_STATES) {
-    const minutes = Math.floor(summary.totalsMs[state] / 60_000);
-    if (minutes > 0) rows.push({ state, minutes });
+    rows.push({
+      state,
+      minutes: Math.floor(summary.totalsMs[state] / 60_000),
+    });
   }
   rows.push({ state: "free", minutes: Math.floor(summary.freeMs / 60_000) });
   return {

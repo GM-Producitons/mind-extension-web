@@ -1,5 +1,6 @@
 "use server";
 
+import { getSessionUser } from "@/lib/session";
 import {
   createUserTaskService,
   deleteUserTaskService,
@@ -22,4 +23,16 @@ export async function updateUserTaskAction(id: string, input: UpdateUserTaskInpu
 
 export async function deleteUserTaskAction(id: string) {
   return deleteUserTaskService(id);
+}
+
+export async function userTasksSessionAction() {
+  const session = await getSessionUser();
+  if (!session) return { success: false as const, error: "Not signed in" };
+  return {
+    success: true as const,
+    data: {
+      userId: session.userId,
+      username: session.username?.trim() || session.email || "me",
+    },
+  };
 }

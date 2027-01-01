@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { Filter, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ import {
   useQuickCreate,
 } from "@/features/shared/store/quick-create.store";
 import type { TaskSortMode, UserTask } from "../types";
+import type { TaskStatusFilter, TaskTypeFilter } from "../lib/sort-tasks";
 import { useUserTasks } from "../hooks/use-user-tasks";
 import { TaskStatsRow } from "./TaskStatsRow";
 import { TaskCard } from "./TaskCard";
@@ -32,6 +33,10 @@ export function MissionsAndTasksPage() {
     setSearch,
     sortMode,
     setSortMode,
+    typeFilter,
+    setTypeFilter,
+    statusFilter,
+    setStatusFilter,
     stats,
     createTask,
     updateTask,
@@ -80,52 +85,68 @@ export function MissionsAndTasksPage() {
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search your tasks…"
+            placeholder="Search tasks"
             className="h-9 pl-8"
           />
         </div>
-        <SortFilter sortMode={sortMode} onSort={setSortMode} />
+        <TaskFilter
+          sortMode={sortMode}
+          typeFilter={typeFilter}
+          statusFilter={statusFilter}
+          onSort={setSortMode}
+          onType={setTypeFilter}
+          onStatus={setStatusFilter}
+        />
       </div>
 
-      <motion.ul layout className="flex flex-col gap-3 px-3 py-3">
+      <ul className="flex flex-col gap-4 px-3 py-3">
         {loading ? (
           Array.from({ length: 4 }).map((_, i) => (
             <li
               key={i}
-              className="h-24 animate-pulse rounded-xl border border-border bg-muted/40"
+              className="mt-3 h-20 animate-pulse rounded-2xl border border-border bg-muted/40"
             />
           ))
         ) : tasks.length === 0 ? (
           <li className="py-8 text-center text-sm text-muted-foreground">
-            No tasks yet
+            No tasks
           </li>
         ) : (
-          tasks.map((task) => (
-            <li key={task.clientId}>
-              <TaskCard
-                task={task}
-                expanded={!!expanded[task.clientId]}
-                onToggleExpanded={() => toggleExpanded(task.clientId)}
-                onToggleCompleted={(completed) =>
-                  void updateTask(task, { completed })
-                }
-                onToggleSubtask={(id, completed) => {
-                  const subtasks = task.subtasks.map((s) =>
-                    s.id === id ? { ...s, completed } : s,
-                  );
-                  void updateTask(task, { subtasks });
-                }}
-                onBreakDown={() => setBreakdownTask(task)}
-                onEdit={() => {
-                  setEditing(task);
-                  setFormOpen(true);
-                }}
-                onDelete={() => setDeleteTarget(task)}
-              />
-            </li>
-          ))
+          <AnimatePresence initial={false}>
+            {tasks.map((task, index) => (
+              <motion.li
+                key={task.clientId}
+                layout
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ delay: Math.min(index, 8) * 0.04 }}
+              >
+                <TaskCard
+                  task={task}
+                  expanded={!!expanded[task.clientId]}
+                  onToggleExpanded={() => toggleExpanded(task.clientId)}
+                  onToggleCompleted={(completed) =>
+                    void updateTask(task, { completed })
+                  }
+                  onToggleSubtask={(id, completed) => {
+                    const subtasks = task.subtasks.map((s) =>
+                      s.id === id ? { ...s, completed } : s,
+                    );
+                    void updateTask(task, { subtasks });
+                  }}
+                  onBreakDown={() => setBreakdownTask(task)}
+                  onEdit={() => {
+                    setEditing(task);
+                    setFormOpen(true);
+                  }}
+                  onDelete={() => setDeleteTarget(task)}
+                />
+              </motion.li>
+            ))}
+          </AnimatePresence>
         )}
-      </motion.ul>
+      </ul>
 
       <TaskFormDrawer
         open={formOpen}
@@ -154,6 +175,11 @@ export function MissionsAndTasksPage() {
           const updated = await updateTask(breakdownTask, { subtasks });
           if (updated) setBreakdownTask(updated);
         }}
+        onToggleParent={async (completed) => {
+          if (!breakdownTask) return;
+          const updated = await updateTask(breakdownTask, { completed });
+          if (updated) setBreakdownTask(updated);
+        }}
       />
 
       <ConfirmDialog
@@ -162,7 +188,6 @@ export function MissionsAndTasksPage() {
           if (!open) setDeleteTarget(null);
         }}
         title="Delete task?"
-        description="This cannot be undone."
         confirmLabel="Delete"
         confirmVariant="destructive"
         onConfirm={() => {
@@ -174,22 +199,67 @@ export function MissionsAndTasksPage() {
   );
 }
 
-function SortFilter({
+function TaskFilter({
   sortMode,
+  typeFilter,
+  statusFilter,
   onSort,
+  onType,
+  onStatus,
 }: {
   sortMode: TaskSortMode;
+  typeFilter: TaskTypeFilter;
+  statusFilter: TaskStatusFilter;
   onSort: (mode: TaskSortMode) => void;
+  onType: (mode: TaskTypeFilter) => void;
+  onStatus: (mode: TaskStatusFilter) => void;
 }) {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" size="icon" className="size-9 shrink-0" aria-label="Sort tasks">
+        <Button type="button" variant="outline" size="icon" className="size-9 shrink-0" aria-label="Filter tasks">
           <Filter className="size-4" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-44 p-2" align="end">
-        <p className="mb-1 px-2 text-[11px] text-muted-foreground">Sort by</p>
+      <PopoverContent className="w-48 p-2" align="end">
+        <p className="mb-1 px-2 text-[11px] text-muted-foreground">Type</p>
+        {(
+          [
+            ["all", "All"],
+            ["must", "Must"],
+            ["need", "Need"],
+            ["want", "Want"],
+          ] as const
+        ).map(([value, label]) => (
+          <Button
+            key={value}
+            type="button"
+            variant={typeFilter === value ? "secondary" : "ghost"}
+            className="h-8 w-full justify-start text-sm"
+            onClick={() => onType(value)}
+          >
+            {label}
+          </Button>
+        ))}
+        <p className="mt-2 mb-1 px-2 text-[11px] text-muted-foreground">Status</p>
+        {(
+          [
+            ["all", "All"],
+            ["open", "Open"],
+            ["done", "Done"],
+          ] as const
+        ).map(([value, label]) => (
+          <Button
+            key={value}
+            type="button"
+            variant={statusFilter === value ? "secondary" : "ghost"}
+            className="h-8 w-full justify-start text-sm"
+            onClick={() => onStatus(value)}
+          >
+            {label}
+          </Button>
+        ))}
+        <p className="mt-2 mb-1 px-2 text-[11px] text-muted-foreground">Sort by</p>
         {(
           [
             ["created", "Creation date"],

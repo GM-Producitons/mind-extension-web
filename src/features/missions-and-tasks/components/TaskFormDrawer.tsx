@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
   SelectContent,
@@ -55,10 +56,11 @@ function splitDeadline(iso: string | null) {
     };
   }
   const d = new Date(iso);
+  const minute = Math.round(d.getMinutes() / 5) * 5;
   return {
     dateLabel: formatPickerDate(d),
     hours: String(d.getHours()).padStart(2, "0"),
-    minutes: String(d.getMinutes()).padStart(2, "0"),
+    minutes: String(minute === 60 ? 55 : minute).padStart(2, "0"),
     hasDeadline: true,
   };
 }
@@ -155,13 +157,13 @@ export function TaskFormDrawer({
               </SelectContent>
             </Select>
           </div>
-          <div className="flex items-center gap-2">
-            <CheckboxRow
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox
               checked={hasDeadline}
-              onCheckedChange={setHasDeadline}
-              label="Deadline"
+              onCheckedChange={(v) => setHasDeadline(v === true)}
             />
-          </div>
+            Deadline
+          </label>
           {hasDeadline ? (
             <div className="space-y-2">
               <DatePickerInput
@@ -198,33 +200,11 @@ export function TaskFormDrawer({
           ) : null}
         </div>
         <DrawerFooter>
-          <Button type="button" onClick={() => void save()} disabled={saving}>
+          <Button type="button" onClick={() => void save()} disabled={saving || !title.trim()}>
             Save
           </Button>
         </DrawerFooter>
       </DrawerContent>
     </Drawer>
-  );
-}
-
-function CheckboxRow({
-  checked,
-  onCheckedChange,
-  label,
-}: {
-  checked: boolean;
-  onCheckedChange: (v: boolean) => void;
-  label: string;
-}) {
-  return (
-    <label className="flex cursor-pointer items-center gap-2 text-sm">
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => onCheckedChange(e.target.checked)}
-        className="size-4 rounded border border-input"
-      />
-      {label}
-    </label>
   );
 }

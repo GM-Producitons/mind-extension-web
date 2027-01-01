@@ -45,6 +45,9 @@
   --color-primary: var(--primary);
   --color-pace-done: var(--pace-done);
   --color-pace-frame: var(--pace-frame);
+  --color-task-want: var(--task-want);
+  --color-task-need: var(--task-need);
+  --color-task-must: var(--task-must);
   --font-pixel: var(--font-silkscreen), ui-monospace, monospace;
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);

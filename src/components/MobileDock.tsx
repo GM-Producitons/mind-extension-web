@@ -109,20 +109,21 @@ function DockTab({
           aria-current={active ? "page" : undefined}
           onClick={onClick}
           className={cn(
-            "relative flex h-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-full text-[10px]",
+            "relative flex h-12 flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-1 text-[10px] leading-none",
             active ? "text-foreground" : "text-muted-foreground",
           )}
         >
           {active ? (
             <motion.span
               layoutId="dock-pill"
-              className="absolute inset-0 rounded-full bg-muted"
+              className="absolute inset-y-1 inset-x-1 rounded-full bg-muted"
               transition={{ type: "spring", stiffness: 420, damping: 34 }}
             />
           ) : null}
           <span className="relative flex size-5 items-center justify-center">
             {children}
           </span>
+          <span className="relative">{label}</span>
         </button>
       </TooltipTrigger>
       <TooltipContent side="top">{label}</TooltipContent>
@@ -171,7 +172,7 @@ export function MobileDock({ apps, onApp }: MobileDockProps) {
     <TooltipProvider>
       <div className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center px-4">
         <div className="pointer-events-auto flex w-full max-w-md items-center gap-2">
-          <div className="grid h-14 flex-1 grid-cols-3 items-center rounded-full border border-border/70 bg-background/80 px-1 shadow-lg backdrop-blur-2xl">
+          <div className="grid h-[3.75rem] flex-1 grid-cols-3 items-center rounded-full border border-border/70 bg-background/85 px-1.5 shadow-lg backdrop-blur-2xl">
             <DockTab
               active={onHome}
               label="Home"
@@ -181,7 +182,7 @@ export function MobileDock({ apps, onApp }: MobileDockProps) {
             </DockTab>
             <DockTab
               active={onTasks}
-              label="Missions & Tasks"
+              label="Tasks"
               onClick={() => router.push("/missionsandtasks")}
             >
               <ListTodo className="size-5" />

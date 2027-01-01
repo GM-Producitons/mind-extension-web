@@ -3,19 +3,22 @@
 import { useEffect } from "react";
 import BackgroundProvider from "@/components/BackgroundProvider";
 import { TimelineSkeleton } from "@/features/shared/template/page-skeletons";
+import GenTimeline from "@/features/timeline/components/GenTimeline";
 import type { TimelineEvent } from "@/features/timeline/models/timeline_event";
 import { FIREBASE_MESSAGING_SCOPE } from "@/features/offline/constants";
 import { releaseRootFirebaseWorker } from "@/features/offline/service-worker";
-import { TimelineEventsMeter } from "./TimelineEventsMeter";
 import { DashboardFajrBarChart } from "./DashboardFajrBarChart";
+
 interface DashboardProps {
   timelineEvents: TimelineEvent[];
   isLoadingTimeline: boolean;
+  onEventClick: (event: TimelineEvent) => void;
 }
 
 export default function Dashboard({
   timelineEvents,
   isLoadingTimeline,
+  onEventClick,
 }: DashboardProps) {
   useEffect(() => {
     void releaseRootFirebaseWorker().then(() => {
@@ -35,11 +38,15 @@ export default function Dashboard({
 
   return (
     <BackgroundProvider>
-      <div className="w-full min-h-screen bg-background pt-14 max-md:pt-12">
+      <div className="min-h-screen w-full bg-background pt-12">
         {isLoadingTimeline ? (
           <TimelineSkeleton />
         ) : (
-          <TimelineEventsMeter events={timelineEvents} />
+          <GenTimeline
+            events={timelineEvents}
+            onEventClick={onEventClick}
+            edgePadding={0}
+          />
         )}
         <DashboardFajrBarChart />
         <div className="h-36 md:hidden" aria-hidden />

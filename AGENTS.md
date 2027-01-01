@@ -57,7 +57,7 @@ When adding:
 ## Mobile (`max-width: 767px`)
 
 - Layout chrome (sidebar, header, bottom nav, split panes) uses Tailwind `max-md:` / `md:` so the mobile layout is in CSS. The root layout boot script sets `data-viewport-mobile` before hydration. `useIsMobile` (`src/hooks/use-mobile.ts`) reads that attribute with `useSyncExternalStore`. Do not default the viewport in `useEffect`.
-- Authenticated shells use a bottom nav: a floating pill with Home (house), Missions & Tasks (`/missionsandtasks`), and Menu; plus a separate circular **+** beside the pill (same quick-create sheet as before). Home always goes to `/dashboard`. Active tab uses a muted pill highlight inside the group. Login does not show the bottom nav.
+- Authenticated shells use a bottom nav: a floating pill with Home (house), Missions & Tasks (`/missionsandtasks`), and Menu; plus a separate circular **+** beside the pill (same quick-create sheet as before). Each pill tab shows its icon and a short label (Home, Tasks, Menu). Home always goes to `/dashboard`. Active tab uses a muted pill highlight inside the group. Login does not show the bottom nav.
 - Menu opens a bottom drawer with no visible title. The drawer is an icon grid, three per row, in this order: MyInsta, Pace, People, Activity. The second row is Activity, then an ellipsis that reveals the remaining apps, including Flashcards, in that same grid.
 - `/missionsandtasks` is offline-capable (tasks in IndexedDB, `usertasks.push` outbox). Add it on `public/offline.html` when offline shell changes.
 - Prefer `Drawer` (`src/components/ui/drawer.tsx`, `direction="bottom"`) over `Dialog` for profile, comments, attachments, and row detail. Primary actions sit in `DrawerFooter`. Detail editors are a `Dialog` on desktop and a bottom `Drawer` on mobile.
@@ -67,6 +67,20 @@ When adding:
 - Wide tables drop the sticky column and inline actions. Tap a row to open a detail drawer with every field and footer actions. Right-click or long-press still exposes the row actions.
 - Multi-step create flows hide mobile chrome. Step rails are icon-only, with a dashed connector and a motion active pill. Choice tiles show icon + name only (`rounded-lg`). Fields stack. Back + Continue/Save stays sticky.
 - Dashboard view mode stacks widgets: full width, no rounded corners, no vertical gap. KPI cards are one per row at `4.5rem`. Pie charts use `22rem`. Other charts and content use fixed row heights. Period or summary cards are full width, no radius, `border-b` only.
+
+## Dashboard
+
+- Home (`/dashboard`) shows the timeline events meter (`GenTimeline`) flush to the page sides, then the fajr-day activity bar chart. Do not replace the timeline with a summary bar.
+- The activity chart uses the same fajr-to-fajr window as `/activity`. Bar tops show hours and minutes. Default selected states are free, studying, and work. The multi-select keeps at least two states and persists in `localStorage` (`me-dashboard-fajr-states`).
+
+## Missions and tasks
+
+- `/missionsandtasks` has tabs Tasks, Missions, and ??. Only Tasks is enabled. Missions and ?? stay greyed out.
+- Tasks live in the `user_tasks` collection. Types are `want`, `need`, and `must`, shown as overlapping badges (`I want to..`, `I need to..`, `I must..`). Titles render with a leading `..`.
+- A task card puts the type badge on the top-left edge, the title, deadline or `No deadline`, the actions menu, and the checkbox on the right. Actions are Break it down, Edit, and Delete.
+- Mini-tasks expand from the count circle on the card edge. Checkboxes work on the card and in the breakdown drawer. Drag reorder exists only in the drawer. Parent and mini-task completion are independent.
+- Create comes from the bottom-nav +. Default sort is creation date. Filter can also sort by deadline or importance (must, then need, then want).
+- Tasks work offline: IndexedDB `userTasks`, outbox `usertasks.push`. A remote refresh merges and keeps pending local rows. A local-only task has no Mongo id until sync creates it by `clientId`.
 
 ## Dashboards and charts
 

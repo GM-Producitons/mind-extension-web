@@ -43,11 +43,13 @@ function applyAlphaToHex(hexColor: string, alphaHex: string) {
 interface GenTimelineProps {
   events: TimelineEvent[];
   onEventClick?: (event: TimelineEvent) => void;
+  edgePadding?: number;
 }
 
 export default function GenTimeline({
   events,
   onEventClick,
+  edgePadding = TIMELINE_EDGE_PADDING,
 }: GenTimelineProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [scrollMetrics, setScrollMetrics] = useState({
@@ -149,14 +151,13 @@ export default function GenTimeline({
     };
   }, []);
 
-  const timelineWidth =
-    dayTicks.length * DAY_WIDTH_PX + TIMELINE_EDGE_PADDING * 2;
+  const timelineWidth = dayTicks.length * DAY_WIDTH_PX + edgePadding * 2;
   const lanesHeight = laneCount * LANE_HEIGHT;
 
   return (
     <div
       ref={scrollContainerRef}
-      className="timeline-cosmic-scroll w-full overflow-x-auto pb-8"
+      className="timeline-cosmic-scroll w-full overflow-x-auto pb-3"
     >
       <div className="w-max min-w-full">
         <div className="relative" style={{ width: `${timelineWidth}px` }}>
@@ -167,7 +168,7 @@ export default function GenTimeline({
             <div
               className="pointer-events-none absolute top-0 h-full rounded-none bg-primary/90 ring-1 ring-inset ring-primary/35"
               style={{
-                left: `${TIMELINE_EDGE_PADDING + currentDayIndex * DAY_WIDTH_PX}px`,
+                left: `${edgePadding + currentDayIndex * DAY_WIDTH_PX}px`,
                 width: `${DAY_WIDTH_PX}px`,
                 height: `${3 * 4}px`,
                 top: `${4 * 4}px`,
@@ -176,7 +177,7 @@ export default function GenTimeline({
             {/* combined tick + day title */}
             <div
               className="pointer-events-none absolute top-0 flex h-7"
-              style={{ left: `${TIMELINE_EDGE_PADDING}px` }}
+              style={{ left: `${edgePadding}px` }}
             >
               {dayTicks.map((day) => (
                 <div
@@ -206,7 +207,7 @@ export default function GenTimeline({
           <div className="relative mt-0" style={{ height: `${lanesHeight}px` }}>
             {positioned.map((event) => {
               const left =
-                event.startDayIndex * DAY_WIDTH_PX + TIMELINE_EDGE_PADDING;
+                event.startDayIndex * DAY_WIDTH_PX + edgePadding;
               const width =
                 (event.endDayIndexExclusive - event.startDayIndex) *
                 DAY_WIDTH_PX;

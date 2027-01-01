@@ -7,15 +7,23 @@ import {
   deleteUserTaskAction,
   listUserTasksAction,
   updateUserTaskAction,
+  userTasksSessionAction,
 } from "../actions/user-tasks.actions";
 import {
   markLocalUserTaskDeleted,
+  mergeRemoteUserTasks,
   queueUserTaskOutbox,
   readLocalUserTasks,
-  replaceLocalUserTasks,
   upsertLocalUserTask,
 } from "../lib/user-tasks-offline";
-import { filterUserTasks, sortUserTasks, taskStats } from "../lib/sort-tasks";
+import {
+  filterUserTasks,
+  sortUserTasks,
+  taskStats,
+  type TaskStatusFilter,
+  type TaskTypeFilter,
+} from "../lib/sort-tasks";
+import { isMongoId } from "../lib/task-labels";
 import type {
   CreateUserTaskInput,
   TaskSortMode,
@@ -23,23 +31,37 @@ import type {
   UserTask,
   UserTaskSubtask,
 } from "../types";
-import { readValidSession } from "@/features/offline/session";
+import { readValidSession, writeSessionSnapshot } from "@/features/offline/session";
 import { sync } from "@/features/offline/sync";
 import { useOfflineSync } from "@/features/offline/sync-store";
 
 type Stats = ReturnType<typeof taskStats>;
+
+async function resolveSession() {
+  const local = await readValidSession();
+  if (typeof navigator !== "undefined" && navigator.onLine) {
+    const snapshot = await userTasksSessionAction();
+    if (snapshot.success && snapshot.data) {
+      await writeSessionSnapshot(snapshot.data);
+      return snapshot.data;
+    }
+  }
+  return local;
+}
 
 export function useUserTasks() {
   const [tasks, setTasks] = useState<UserTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [sortMode, setSortMode] = useState<TaskSortMode>("created");
+  const [typeFilter, setTypeFilter] = useState<TaskTypeFilter>("all");
+  const [statusFilter, setStatusFilter] = useState<TaskStatusFilter>("all");
   const requestId = useRef(0);
   const bump = useOfflineSync((s) => s.revision);
 
   const load = useCallback(async () => {
     const id = ++requestId.current;
-    const session = await readValidSession();
+    const session = await resolveSession();
     if (!session) {
       if (id === requestId.current) {
         setTasks([]);
@@ -56,13 +78,18 @@ export function useUserTasks() {
 
     if (typeof navigator !== "undefined" && !navigator.onLine) return;
 
-    const listed = await listUserTasksAction();
-    if (id !== requestId.current) return;
-    if (listed.success && listed.data) {
-      await replaceLocalUserTasks(session.userId, listed.data);
-      setTasks(listed.data);
+    try {
+      await sync();
+      const listed = await listUserTasksAction();
+      if (id !== requestId.current) return;
+      if (listed.success && listed.data) {
+        await mergeRemoteUserTasks(session.userId, listed.data);
+        const merged = await readLocalUserTasks(session.userId);
+        if (id === requestId.current) setTasks(merged);
+      }
+    } catch {
+      // Keep the local list when the network request fails.
     }
-    void sync();
   }, []);
 
   useEffect(() => {
@@ -77,7 +104,6 @@ export function useUserTasks() {
         await upsertLocalUserTask(userId, task, true);
       }
       await queueUserTaskOutbox(userId, "usertasks.push", task.clientId);
-      useOfflineSync.getState().bump();
       if (navigator.onLine) void sync();
     },
     [],
@@ -99,7 +125,7 @@ export function useUserTasks() {
 
   const createTask = useCallback(
     async (input: CreateUserTaskInput) => {
-      const session = await readValidSession();
+      const session = await resolveSession();
       if (!session) {
         toast.error("Not signed in");
         return null;
@@ -115,31 +141,27 @@ export function useUserTasks() {
         createdAt: new Date().toISOString(),
       };
       applyTask(optimistic);
-      await upsertLocalUserTask(session.userId, optimistic, true);
-      await queueUserTaskOutbox(session.userId, "usertasks.push", input.clientId);
+      await persistLocal(session.userId, optimistic);
 
       if (navigator.onLine) {
         const result = await createUserTaskAction(input);
         if (result.success && result.data) {
           await upsertLocalUserTask(session.userId, result.data, false);
           applyTask(result.data);
-          void sync();
           return result.data;
         }
         if (!result.success) {
-          toast.error(result.error ?? "Could not save");
+          toast.error(result.error ?? "Saved offline");
         }
-      } else {
-        useOfflineSync.getState().bump();
       }
       return optimistic;
     },
-    [applyTask],
+    [applyTask, persistLocal],
   );
 
   const updateTask = useCallback(
     async (task: UserTask, patch: UpdateUserTaskInput) => {
-      const session = await readValidSession();
+      const session = await resolveSession();
       if (!session) {
         toast.error("Not signed in");
         return null;
@@ -156,15 +178,12 @@ export function useUserTasks() {
       applyTask(merged);
       await persistLocal(session.userId, merged);
 
-      if (navigator.onLine && /^[a-f0-9]{24}$/i.test(task.id)) {
+      if (navigator.onLine && isMongoId(task.id)) {
         const result = await updateUserTaskAction(task.id, patch);
         if (result.success && result.data) {
           await upsertLocalUserTask(session.userId, result.data, false);
           applyTask(result.data);
           return result.data;
-        }
-        if (!result.success) {
-          toast.error(result.error ?? "Could not save");
         }
       }
       return merged;
@@ -174,7 +193,7 @@ export function useUserTasks() {
 
   const deleteTask = useCallback(
     async (task: UserTask) => {
-      const session = await readValidSession();
+      const session = await resolveSession();
       if (!session) {
         toast.error("Not signed in");
         return;
@@ -182,7 +201,7 @@ export function useUserTasks() {
       removeTask(task.clientId);
       await persistLocal(session.userId, task, true);
 
-      if (navigator.onLine && task.id && task.id.length === 24) {
+      if (navigator.onLine && isMongoId(task.id)) {
         const result = await deleteUserTaskAction(task.id);
         if (!result.success) {
           toast.error(result.error ?? "Could not delete");
@@ -193,9 +212,9 @@ export function useUserTasks() {
   );
 
   const visible = useMemo(() => {
-    const filtered = filterUserTasks(tasks, search);
+    const filtered = filterUserTasks(tasks, search, typeFilter, statusFilter);
     return sortUserTasks(filtered, sortMode);
-  }, [tasks, search, sortMode]);
+  }, [tasks, search, sortMode, typeFilter, statusFilter]);
 
   const stats: Stats = useMemo(() => taskStats(tasks), [tasks]);
 
@@ -207,6 +226,10 @@ export function useUserTasks() {
     setSearch,
     sortMode,
     setSortMode,
+    typeFilter,
+    setTypeFilter,
+    statusFilter,
+    setStatusFilter,
     stats,
     createTask,
     updateTask,
